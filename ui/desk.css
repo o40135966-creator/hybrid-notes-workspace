@@ -1,0 +1,282 @@
+/* Session navigation */
+:root{--rail:clamp(244px,19vw,300px);--bar:70px;--sub:#657089;--line:#e3e7f0;--page:#f6f7fb;--primary:#5751e7}
+nav{padding-left:clamp(12px,2.2vw,38px);gap:clamp(16px,1.9vw,33px)}
+nav .nav{white-space:nowrap;gap:7px}
+.queueBubble{border-radius:99px;padding:1px 5px;font:600 11px/1.45 Arial;color:white;background:var(--primary)}
+.sessionSide{padding:25px 19px 16px}
+.sessionSide .wide:not(.primary){border-color:#d4d4f9;color:var(--purple);background:#f9f9ff}
+.sessionSide .wide:not(.primary):hover{background:var(--light)}
+.sessionSide .sideLabel{border-top:1px solid var(--line);margin:18px 0 11px;padding:21px 6px 0}
+.sessionSide .scroll{margin:0 -3px}
+.quickAll{justify-content:flex-start;flex-shrink:0;border-radius:9px;height:44px;padding:0 13px;gap:10px;margin-top:22px;font-size:14px;font-weight:600}
+.quickAll span{margin-left:auto;font-size:12px}
+.quickAll.selected,.quickAll:hover{background:#eeedff;color:var(--purple)}
+.sessionItem{align-items:center;padding:12px 9px;gap:10px}
+.sessionItem .itemtext{flex:1}
+.sessionItem .itemtext small{margin-top:4px;gap:5px}
+.sessionIcon,.kindIcon{display:grid;place-items:center;flex:none;border-radius:10px;width:36px;height:36px}
+.sessionIcon{width:33px;height:33px;border-radius:9px}
+.color1,.kindIcon.chat{background:#e4f6f2;color:#098b78}
+.color2{background:#fff0de;color:#bc711a}
+.color3,.kindIcon.run{background:#eaf1ff;color:#4477d8}
+.color4{background:#fceaf3;color:#bc4788}
+.color0,.kindIcon.evaluate{background:#f0ebff;color:#8055d9}
+.chatTitle{display:flex;align-items:center;gap:4px;min-width:0}
+.chatTitle .iconBtn{height:27px;width:27px}
+.chatTitle .iconBtn svg{width:15px}
+.chatBar .bySession{margin-right:3px}
+
+/* Task overview */
+.taskMain{scrollbar-width:thin}
+.desk{--gap:clamp(16px,1.6vw,26px);--pad:clamp(18px,1.65vw,26px);
+  max-width:1520px;margin:auto;padding:clamp(23px,2.1vw,36px) clamp(22px,2.5vw,46px) 15px;
+  min-height:100%;height:100%;display:flex;flex-direction:column}
+.deskHead,.deskTitle,.queueState,.deskFooter,.taskTop,.taskTop h2,.taskSearch,.taskSearch label,
+.taskKind,.detailActions,.factTitle,.factLine,.checkDetails>div,.inspectorIcons,.sessionLink,.kindOptions,.kindOptions label{display:flex;align-items:center}
+.deskHead,.taskTop,.factTitle,.factLine{justify-content:space-between;gap:12px}
+.deskHead{margin-bottom:var(--gap);flex-wrap:wrap}
+.deskTitle{gap:14px;min-width:0;flex:1}
+.deskTitle h1{font-size:clamp(25px,2.05vw,33px);letter-spacing:-.04em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.deskTitle .iconBtn{margin-left:-9px;color:var(--sub);width:30px}
+.deskTitle .text{gap:5px}
+.queueState{gap:7px;color:#5e697e;font-size:13px;flex:none}
+.queueState .dot{box-shadow:0 0 0 3px #16ae8111}
+.deskHead .actions .btn{height:41px;padding-inline:17px}
+.deskHead .actions .primary{box-shadow:0 3px 6px #514ad621}
+.pauseNotice{font-size:13px;margin:-8px 0 12px;color:#996416}
+.taskSummary{display:flex;position:relative;overflow:hidden;isolation:isolate;align-items:center;
+  gap:clamp(15px,1.85vw,34px);padding:clamp(19px,1.7vw,30px) clamp(16px,1.8vw,32px);
+  border:1px solid #dfdffb;border-radius:17px;background:linear-gradient(108deg,#ebeaff 0,#f4f4ff 45%,#eceefe 84%,#e6e7ff)}
+.plane{position:absolute;right:0;top:0;height:100%;width:21%;object-fit:contain;z-index:-1}
+.completion{gap:15px;flex:none}
+.completion .meter{width:clamp(74px,5.75vw,96px);height:clamp(74px,5.75vw,96px)}
+.completion:hover .meter strong{color:var(--purple)}
+.completion .meter strong{font-size:22px;color:var(--ink);font-variant-numeric:tabular-nums}
+.completeText{white-space:nowrap}
+.completeText b,.completeText small{display:block;color:var(--ink);line-height:1.5}
+.completeText b{font-size:16px}
+.completeText small{font-size:13px;color:var(--sub);margin-top:7px;font-weight:400}
+.statsGroup{display:flex;align-items:stretch;justify-content:space-between;position:relative;flex:1;max-width:55%;padding-left:clamp(14px,1.7vw,26px)}
+.statsGroup:before{content:"";position:absolute;left:0;top:9%;width:1px;height:82%;background:#d6d9ee}
+.stat{display:flex;flex-direction:column;align-items:flex-start;gap:8px;border-radius:10px;padding:7px 10px;white-space:nowrap}
+.stat span{display:flex;align-items:center;gap:6px;font-size:13px;color:#59627b}
+.stat svg{color:var(--tone);stroke-width:2}
+.stat strong{font-size:clamp(24px,2vw,32px);line-height:1.14;font-weight:650;color:var(--ink);font-variant-numeric:tabular-nums}
+.stat:hover,.stat.picked{background:#ffffffa8;box-shadow:inset 0 0 0 1px #d9dbf5}
+.stat.picked span,.stat.picked strong{color:var(--tone)}
+.draft{--tone:#6161d0;--tint:#efefff}
+.queued{--tone:#a5660b;--tint:#fff3dc}
+.running{--tone:#2d68d0;--tint:#e9f1ff}
+.done{--tone:#008464;--tint:#e3f8f0}
+.issues,.error,.interrupted{--tone:#c84955;--tint:#ffebee}
+.cancelled{--tone:#6b7283;--tint:#f0f2f5}
+
+/* Master and detail panes scroll independently on larger screens. */
+.deskGrid{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(335px,1fr);gap:var(--gap);
+  min-height:415px;flex:1;margin-top:var(--gap)}
+.taskPane{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:15px;
+  min-height:0;min-width:0;overflow:hidden;background:#fff;box-shadow:0 2px 4px #24376303}
+.taskTop{min-height:66px;border-bottom:1px solid var(--line);padding:12px var(--pad);flex:none}
+.taskTop h2{font-size:17px;font-weight:650;gap:9px;white-space:nowrap}
+.taskTop .count{background:#f0f1f7;color:#606d86}
+.taskSearch{gap:9px;min-width:0}
+.taskSearch label{border:1px solid var(--line);border-radius:8px;min-width:0;height:34px;gap:7px;padding:0 10px;color:var(--sub)}
+.taskSearch input{border:none;outline:0;padding:0;font-size:13px;color:var(--ink);min-width:0;width:clamp(70px,7.9vw,140px)}
+.taskSearch label:focus-within{border-color:#9c9af6;box-shadow:0 0 0 2px #dfdfff99}
+.taskSearch .kindPick{position:relative;padding:0;flex:none}
+.kindPick select{appearance:none;border:none;border-radius:8px;font-size:12.5px;outline:0;
+  background:none;padding:5px 26px 5px 31px;height:100%;color:var(--fg)}
+.kindPick svg{position:absolute;left:9px;pointer-events:none}
+.kindPick svg:last-child{left:auto;right:8px}
+#taskList,.detailBody{overflow:auto;scrollbar-width:thin;scrollbar-color:#d8dce8 transparent;overscroll-behavior:contain}
+#taskList{padding:9px;flex:1}
+.taskEntry{width:100%;gap:13px;min-height:80px;padding:14px 12px;position:relative;justify-content:flex-start;
+  border:1px solid transparent;border-radius:10px}
+.taskEntry+.taskEntry:before{content:"";position:absolute;height:1px;background:#edf0f6;top:-1px;left:13px;right:13px}
+.taskEntry:hover{background:#f8f9fd}
+.taskEntry.picked{background:#f2f2ff;border-color:#cfceff}
+.taskEntry.picked:before,.taskEntry.picked+button:before{display:none}
+.taskEntry>svg{color:#919aab}
+.taskEntry.picked>svg,.taskEntry.picked b{color:var(--purple)}
+.taskText{flex:1;min-width:0}
+.taskText b,.taskText small span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.taskText b{font-size:15px;line-height:1.6;font-weight:600}
+.taskText small{display:flex;align-items:center;gap:8px;font-weight:400;white-space:nowrap;margin-top:4px}
+.taskText em{font-style:normal}
+.taskBadge{color:var(--tone);background:var(--tint);display:inline-flex;align-items:center;gap:5px;
+  padding:4px 9px;border-radius:7px;line-height:1.5;font-size:12px;white-space:nowrap;font-weight:550;flex:none}
+.taskBadge .spinner{height:13px;width:13px}
+.taskBadge svg{stroke-width:2}
+.noTasks{min-height:270px;display:grid;justify-items:center;align-content:center;text-align:center;color:#808ba4;gap:10px;padding:24px}
+.noTasks h3{color:var(--fg)}
+.noTasks .btn{margin-top:6px}
+.inspectorIcons{color:var(--sub);margin-right:-6px}
+.inspectorIcons .iconBtn{color:var(--sub);height:32px;width:32px}
+.inspectorIcons [data-a=hideTask]{display:none}
+#taskDetail{min-height:0;display:flex;flex-direction:column;flex:1}
+.detailBody{padding:var(--pad);flex:1}
+.taskKind{font-size:13px;gap:9px;color:var(--sub);font-weight:500}
+.taskKind .kindIcon{width:29px;height:29px;border-radius:8px}
+.taskKind .kindIcon svg{width:17px}
+.taskKind .taskBadge{margin-left:auto}
+.detailBody h3{font-size:clamp(18px,1.43vw,23px);margin:11px 0 16px;line-height:1.55}
+.detailBody dl{display:grid;grid-template-columns:max-content minmax(0,1fr);margin:0 0 17px;gap:10px 21px;
+  font-size:13px;line-height:1.6;padding-bottom:18px;border-bottom:1px solid var(--line)}
+.detailBody dt{color:var(--sub)}
+.detailBody dd{margin:0;color:var(--fg);overflow-wrap:anywhere}
+.sessionLink{gap:6px;color:var(--purple);align-items:baseline;overflow-wrap:anywhere}
+.sessionLink svg{width:15px;align-self:flex-start;margin-top:1px}
+.sessionLink:hover{text-decoration:underline}
+.detailBody p{font-size:13px}
+.detailBody .stage{color:var(--purple);margin-bottom:8px}
+.factTitle{font-weight:600;margin:14px 0 9px}
+.factTitle b{color:var(--purple);font:600 13px/1.6 Arial}
+.detailBody>progress{appearance:none;display:block;width:100%;height:6px;margin-bottom:16px;border:none;border-radius:9px;overflow:hidden;background:#eaeefa;accent-color:var(--primary)}
+.detailBody>progress::-webkit-progress-bar{background:#eaeefa}
+.detailBody>progress::-webkit-progress-value{background:#6c65eb;border-radius:9px}
+.detailBody>progress::-moz-progress-bar{background:#6c65eb}
+.checkDetails{display:grid;gap:12px}
+.checkDetails>div{gap:9px;line-height:1.7;font-size:13px;color:var(--fg);align-items:flex-start}
+.checkDetails>div>span{overflow-wrap:anywhere}
+.checkDetails svg{margin-top:3px;color:#a1abc2}
+.checkDetails .reviewed svg{color:#0b9e79}
+.checkDetails small{margin:2px 0 0 auto;flex:none}
+.ideasCount{margin-top:14px}
+.factLine{padding:9px 0;flex-wrap:wrap}
+.taskPrompt,.detailBody .replyText{white-space:pre-wrap;line-height:1.8;overflow-wrap:anywhere;font-size:14px}
+.taskPrompt{color:var(--fg);background:#f7f8fc;padding:12px;border-radius:9px}
+.detailActions{padding:14px var(--pad);gap:10px;border-top:1px solid var(--line);justify-content:flex-end;flex-wrap:wrap}
+.detailActions .iconBtn{color:var(--sub);margin-right:auto}
+.detailActions .iconBtn:hover{color:var(--red);background:#ffeded}
+.detailActions .btn{font-size:13px}
+.detailActions .resultOnly{color:var(--purple)}
+.deskFooter{padding-top:15px;gap:7px;font-size:12px;color:var(--sub);line-height:1.6;overflow-wrap:anywhere}
+.deskFooter .text{font-size:12px;gap:2px}
+.deskFooter .text svg{width:14px}
+.kindOptions{gap:8px;margin-bottom:18px}
+.kindOptions label{cursor:pointer;flex:1;gap:7px;justify-content:center;border-radius:9px;border:1px solid var(--line);
+  color:var(--fg);font-weight:550;padding:11px 0;position:relative}
+.kindOptions input{position:absolute;opacity:0}
+.kindOptions label:has(:checked){background:var(--light);border-color:#afacf9;color:var(--purple)}
+.kindOptions label:focus-within{outline:2px solid #938ef4}
+.field select{min-width:0;width:100%;font-weight:400;border:1px solid #daddea;background:#fefeff;border-radius:8px;height:42px;padding:0 9px}
+.jobForm .dialogBody{padding-top:18px}
+.jobForm .field{margin-bottom:14px}
+.jobForm .field textarea{min-height:95px}
+.jobForm .message{display:block}
+@media(min-width:1550px){
+  .taskEntry{min-height:87px;padding:18px 16px}.taskText b{font-size:16px}
+  .checkDetails>div,.detailBody dl{font-size:14px}
+}
+@media(max-width:1370px){
+  .plane{width:18%}.statsGroup{max-width:58%}.tools .plain span{display:none}
+  .stat{padding-inline:8px}.detailActions{gap:7px}.detailActions .btn{padding:0 12px}
+}
+@media(max-width:1200px){
+  .plane{width:15%}.statsGroup{max-width:62%}
+  .taskSummary{gap:16px}.stat{padding-inline:6px}.stat span{gap:4px}
+  .deskGrid{grid-template-columns:minmax(0,1.35fr) minmax(312px,1fr)}
+  .taskEntry{gap:10px;padding:12px 10px}
+  .taskSearch .kindPick{width:34px}.kindPick select{padding:0;color:transparent;width:32px}
+  .kindPick option{color:var(--ink)}.kindPick svg:last-child{display:none}
+  .taskSearch .kindPick:has(option:not([value=""]):checked){background:var(--light);color:var(--purple)}
+  .taskSearch input{width:110px}.deskHead .actions .btn{padding:0 12px}
+  nav{gap:16px;padding-left:10px}.tools{padding-right:12px}
+}
+@media(max-width:1110px){
+  .plane{display:none}.statsGroup{max-width:none}
+  .sessionSide{padding-inline:15px}.brand{padding-inline:16px}
+  :root{--rail:222px}.desk{padding-inline:18px;--pad:16px}
+  .taskEntry>svg{display:none}.detailActions .btn{padding:0 10px}
+  nav .nav{font-size:13px;gap:5px}nav{gap:15px}nav .nav svg{width:16px}
+  .tools{gap:4px}.tools .vline{display:none}.tools .switch span{max-width:83px}
+  .taskEntry .kindIcon{width:32px;height:32px}
+}
+@media(max-width:1000px) and (min-width:901px){
+  nav .nav svg{display:none}.taskSearch input{width:85px}
+  .taskEntry{gap:7px}.taskText b{font-size:14px}.taskBadge{padding:3px 7px}.taskText small{gap:5px}
+  .deskGrid{grid-template-columns:minmax(0,1.18fr) minmax(298px,1fr)}
+  .stat span{font-size:12px}.stat svg{width:14px}.stat{padding-inline:5px}
+}
+@media(max-width:900px){
+  :root{--bar:110px}
+  .tools .switch span{max-width:23vw}
+  nav{padding:0;gap:24px}.sessionSide{padding-inline:20px}
+  .desk{--gap:15px}.taskTop{min-height:58px}
+}
+@media(max-width:740px){
+  nav{gap:17px}.desk{padding:17px 14px 12px;height:auto;min-height:100%}
+  .deskGrid{display:block;min-height:0}.taskPane{overflow:visible}.inspector{display:none}
+  .inspector.isOpen{display:flex;position:fixed;inset:auto 0 0 0;z-index:4;
+    box-shadow:0 0 0 100vh #22233b54;max-height:88vh;max-height:88dvh;border-radius:19px 19px 0 0;overflow:hidden}
+  .inspectorIcons [data-a=hideTask]{display:flex}
+  .detailActions{padding-bottom:max(14px,env(safe-area-inset-bottom))}
+  .taskEntry>svg{display:block}.taskEntry{min-height:72px}
+  .taskSearch input{width:min(28vw,144px)}
+  #taskList{padding:6px}
+  .taskSummary{display:block;padding:13px 16px}
+  .completion .meter{width:56px;height:56px}.completion .meter strong{font-size:16px}
+  .completion .meter small{font-size:11px}.completeText b{font-size:15px}.completeText small{margin-top:2px;font-size:12px}
+  .plane{display:block;width:140px;height:82px;right:8px}
+  .statsGroup{padding:9px 0 0;margin-top:11px;border-top:1px solid #dadcf2}
+  .statsGroup:before{display:none}.stat{gap:3px;padding:4px 3px}.stat span{font-size:12px}.stat strong{font-size:21px}
+  .stat svg{width:14px}.deskTitle h1{font-size:22px}.queueState{font-size:12px}.deskTitle{gap:10px}
+  .deskHead .actions .btn{height:36px;font-size:13px;gap:5px;padding-inline:10px}
+  .deskHead .actions{flex-shrink:0;gap:6px}
+  .chatBar .row{gap:2px}.chatBar .bySession{padding-inline:7px;font-size:12px}.bySession svg{display:none}
+}
+@media(max-width:640px){
+  nav{gap:0;justify-content:space-evenly}nav .nav{font-size:12.5px}
+  nav .queueBubble{position:absolute;right:-5px;top:1px;width:6px;height:6px;padding:0;font-size:0}
+  .tools .plain{padding-inline:5px}
+  .deskHead{gap:7px}.queueState{display:none}.deskTitle .text{font-size:0;gap:0}
+  .deskTitle .text svg{width:19px}.deskHead .actions .btn{font-size:12px}
+  .taskTop h2{font-size:16px}.taskText b{font-size:14px}
+  .taskEntry{padding-inline:8px;gap:9px}.taskText small{gap:5px}
+  .taskBadge{padding:3px 7px;font-size:11px;gap:4px}
+  .deskFooter{padding:12px 3px 4px;line-height:1.6;font-size:11px}.deskFooter .text{font-size:11px}
+  .taskForm .btn,.jobForm .btn{font-size:12px;padding-inline:11px;gap:6px}
+  .kindOptions label{font-size:13px;gap:4px}
+  .chatBar{flex-wrap:wrap}.chatBar>div:first-child{flex:1}
+  .chatBar .row{margin-left:auto}
+}
+@media(max-width:480px){
+  .chatBar{flex-direction:column;align-items:stretch;gap:5px}
+  .chatBar>div:first-child{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .chatTitle{flex:1}.chatBar small{max-width:37%}
+  .chatBar .row{margin-left:0;gap:4px}
+  .chatBar .cxButton{margin-right:auto}
+  .chatBar [data-a=chatInfo]{display:inline-flex}
+  .jobForm .dialogFoot{gap:6px;flex-wrap:wrap}
+  .jobForm .dialogFoot .btn{padding-inline:9px}
+  .taskEntry>svg{display:none}
+}
+@media(max-width:385px){
+  .desk{padding-inline:10px;--pad:12px}.stat svg{display:none}.stat{align-items:center}
+  .deskHead .actions .btn svg{display:none}.taskSearch input{width:75px}
+  .taskText small{font-size:11px}.taskEntry{gap:7px}.taskEntry .kindIcon{width:27px;height:29px}
+  .taskEntry .kindIcon svg{width:16px}.kindOptions label{font-size:12px}.kindOptions svg{display:none}
+  .jobForm .btn svg{display:none}
+  nav .nav{font-size:11.5px}.tools .switch span{max-width:56px}
+}
+@media(max-height:720px) and (min-width:741px){
+  .desk{padding-top:17px;--gap:13px}.taskSummary{padding-block:13px}
+  .completion .meter{width:67px;height:67px}.completion .meter strong{font-size:19px}
+  .deskGrid{min-height:345px}.taskTop{min-height:55px;padding-block:10px}.deskFooter{padding-top:9px}
+}
+.detailShade{display:none}
+@media(max-width:740px){
+  .detailShade{position:fixed;display:block;inset:0;z-index:3;background:#22233b54}
+  .inspector.isOpen{box-shadow:0 -10px 30px #11183915}
+}
+@media(max-width:570px){
+  .deskHead:has([data-a=sessionChat]) .deskTitle{flex-basis:100%}
+  .deskHead:has([data-a=sessionChat]) .actions{width:100%;justify-content:flex-start}
+  .deskTitle .text{font-size:12px;gap:4px}
+  .chatBar{flex-wrap:wrap;gap:8px}
+  .chatBar .row{flex-wrap:wrap}
+}
+
+.jobOptions{display:flex;gap:18px;align-items:center;flex-wrap:wrap;margin:0 0 14px}
+.jobOptions .check{font-size:13px;margin:0}
+@media(max-width:365px){.jobOptions{gap:7px}.jobOptions .check{font-size:12px}}

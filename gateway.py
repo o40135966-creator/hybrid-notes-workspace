@@ -1,0 +1,342 @@
+"""Chat Completions adapter for an explicitly selected Chat Completions endpoint."""
+import getpass
+import http.client
+import json
+import os
+import re
+import socket
+import ssl
+import sys
+import time
+import warnings
+from urllib.parse import urlsplit
+
+
+class Stop(Exception):
+    """Only fixed messages or local validation errors should reach the display."""
+
+
+class FormatError(Stop):
+    pass
+
+
+def encode(x):
+    return json.dumps(x, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+
+
+def strict_json(s):
+    def unique(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise ValueError("duplicate key")
+        return obj
+
+    def invalid(_):
+        raise ValueError("non-finite value")
+
+    return json.loads(s, object_pairs_hook=unique, parse_constant=invalid)
+
+
+def endpoint(raw):
+    raw = raw.strip().rstrip("/")
+    if not re.fullmatch(r"[a-zA-Z0-9.:/_\[\]~-]+", raw):
+        raise Stop("網址不可含空白、帳密、查詢參數或金鑰。")
+    try:
+        u = urlsplit(raw)
+        host = u.hostname
+        if not host or u.port == 0:
+            raise ValueError
+    except ValueError:
+        raise Stop("請檢查 Gateway 主機名稱和連接埠。") from None
+    if u.scheme != "https" and not (u.scheme == "http" and host in ("127.0.0.1", "::1", "localhost")):
+        raise Stop("遠端 Gateway 需要 HTTPS。HTTP 僅限本機回環位址。")
+    if not u.path:
+        raw += "/v1"
+    if raw.endswith("/v1"):
+        raw += "/chat/completions"
+    if not raw.endswith("/chat/completions"):
+        raise Stop("請填服務根網址、以 /v1 結尾的網址，或完整的 /chat/completions 端點。")
+    return raw
+
+
+def model_name(s):
+    if not re.fullmatch(r"[A-Za-z0-9_./:@+-]{1,180}", s):
+        raise Stop("請輸入 Gateway 的模型 ID，勿含空白。")
+    return s
+
+
+def read_secret(url):
+    print(f"本次金鑰只會傳給 {url}")
+    key = os.environ.get("HYBRID_API_KEY")
+    if not key:
+        if not sys.stdin.isatty():
+            raise Stop("需要互動終端機輸入密鑰，或先設定 HYBRID_API_KEY。")
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", getpass.GetPassWarning)
+            try:
+                key = getpass.getpass("API Key（隱藏輸入，本次工作階段有效）> ")
+            except getpass.GetPassWarning:
+                raise Stop("終端機不支援隱藏輸入，已取消。") from None
+    if not re.fullmatch(r"[!-~]{1,4096}", key):
+        raise Stop("API Key 不可空白或包含空格。")
+    return key
+
+
+def message_text(body, key):
+    try:
+        value = strict_json(body.decode("utf-8"))
+        if (not isinstance(value, dict) or value.get("error") or value.get("success") is False
+                or value.get("status") in ("failed", "error")):
+            raise Stop("Gateway 回傳錯誤封包，即使 HTTP 200 也不採計。")
+        choice = value["choices"][0]
+        msg = choice["message"]
+        if (choice.get("finish_reason") not in (None, "stop") or msg.get("refusal") or msg.get("tool_calls")
+                or msg.get("error") or choice.get("error")):
+            raise Stop("模型被截斷、拒答或要求使用工具，已停止。")
+        if msg.get("function_call") or msg.get("role","assistant") != "assistant":
+            raise Stop("Gateway 沒有回傳助理文字。")
+        content = msg["content"]
+        if not isinstance(content, str) or not content.strip():
+            raise TypeError
+    except (ValueError, TypeError, KeyError, IndexError, AttributeError, RecursionError):
+        raise Stop("Gateway 回應不是有效的 Chat Completions 封包。請確認為非串流模式。") from None
+    if len(key) >= 8 and key in content:
+        raise Stop("回應疑似包含金鑰，已捨棄。")
+    try:
+        content.encode("utf-8")
+    except UnicodeError:
+        raise Stop("回應包含無效的文字編碼。") from None
+    return content
+
+
+def unpack(body, key):
+    content = message_text(body, key).strip()
+    if content.startswith("```") and content.endswith("```"):
+        content = re.sub(r"^\x60{3}(?:json)?\s*", "", content[:-3], flags=re.I)
+    try:
+        data = strict_json(content)
+        encode(data).encode("utf-8")
+        if isinstance(data, dict) and ("error" in data or data.get("success") is False):
+            raise Stop("模型內容為錯誤物件，未記為完成。")
+        return data
+    except (ValueError, TypeError, RecursionError):
+        raise FormatError("模型沒有輸出單一有效的 JSON。") from None
+
+
+def chat_text(text, key):
+    if not text.strip() or len(text) > 131072:
+        raise Stop("回覆為空或超過 131072 字，未納入下輪對話。")
+    if len(key) >= 8 and key in text:
+        raise Stop("回覆疑似包含金鑰，已捨棄。")
+    # Plain text and Markdown (including fenced code) are valid chat content.
+    # Some gateways nevertheless return a JSON error inside message.content.
+    if text.lstrip().startswith("{"):
+        try:
+            obj = strict_json(text)
+        except (ValueError, RecursionError):
+            obj = None
+        if isinstance(obj,dict) and (obj.get("success") is False or obj.get("status") in ("failed","error")
+                                     or (obj.get("error") and set(obj) <= {"error","code","message","detail","status","type"})):
+            raise Stop("模型服務回傳錯誤物件，請檢查 Gateway。")
+    return text
+
+
+def streamed_text(response, key, publish, meta=None):
+    """Parse OpenAI Chat Completions SSE without accepting tool calls."""
+    total = 0
+    finished = False
+    output = ""
+    try:
+        while True:
+            line = response.readline(262145)
+            if not line:
+                break
+            total += len(line)
+            if total > 8388608 or len(line) > 262144:
+                raise Stop("串流超過本機接收上限。")
+            line = line.decode("utf-8-sig").strip()
+            if not line or line.startswith((":", "event:", "id:", "retry:")):
+                continue
+            if not line.startswith("data:"):
+                raise ValueError
+            data = line[5:].strip()
+            if data == "[DONE]":
+                finished = True
+                break
+            obj = strict_json(data)
+            if obj.get("error") or obj.get("success") is False:
+                raise Stop("Gateway 在串流中回傳錯誤，未採用部分回覆。")
+            if meta is not None and isinstance(obj.get("usage"),dict):
+                meta["usage"]=obj["usage"]
+            choices = obj["choices"]
+            if choices == []:
+                if finished and meta is not None and meta.get("usage"):
+                    break
+                continue
+            item = choices[0]
+            delta = item.get("delta") or {}
+            reason = item.get("finish_reason")
+            if (reason not in (None, "stop") or item.get("error") or delta.get("refusal")
+                    or delta.get("tool_calls") or delta.get("function_call") or delta.get("error")):
+                raise Stop("串流被截斷、拒答或含工具要求，沒有存成完整回覆。")
+            piece = delta.get("content")
+            if piece is not None:
+                if not isinstance(piece, str):
+                    raise ValueError
+                piece.encode("utf-8")
+                # Keep a partial key prefix out of previews, even across packets.
+                if len(key) >= 8 and key in output[-len(key):] + piece:
+                    raise Stop("回覆疑似包含金鑰，已捨棄。")
+                output += piece
+                if len(output) > 131072:
+                    raise Stop("回覆過長，請縮小問題範圍。")
+                visible = output
+                if len(key) >= 8:
+                    pos = output.find(key[0], max(0,len(output)-len(key)+1))
+                    while pos >= 0:
+                        if key.startswith(output[pos:]):
+                            visible = output[:pos]
+                            break
+                        pos = output.find(key[0], pos+1)
+                publish(visible)
+            if reason == "stop":
+                finished = True
+                # include_usage typically arrives AFTER stop with choices=[].
+                if meta is None or meta.get("usage") or not meta.get("include"):
+                    break
+    except (ValueError, TypeError, KeyError, IndexError, AttributeError, RecursionError):
+        raise Stop("無法解析聊天串流。可關閉串流後自行重試。") from None
+    if not finished:
+        raise Stop("聊天串流意外中斷，未將部分回覆加入上下文。")
+    return chat_text(output, key)
+
+
+CONTEXT_TOOL = {"type":"function","function":{
+    "name":"get_context_status",
+    "description":"Read the recorded context window and the prior API request token usage for this conversation. Do not guess null values.",
+    "parameters":{"type":"object","properties":{},"additionalProperties":False}
+}}
+
+
+def tool_id(value):
+    """An empty argument object is the only valid call. Never dispatch arbitrary names."""
+    try:
+        choice=value["choices"][0]
+        msg=choice["message"]
+        if not msg.get("tool_calls"):
+            return None
+        calls=msg["tool_calls"]
+        if (value.get("error") or value.get("success") is False or value.get("status") in ("error","failed")
+                or choice.get("finish_reason") not in ("tool_calls",None,"stop")
+                or msg.get("role","assistant")!="assistant" or msg.get("refusal") or msg.get("error")
+                or choice.get("error") or msg.get("function_call") or len(calls)!=1
+                or calls[0]["type"]!="function" or calls[0]["function"]["name"]!="get_context_status"
+                or strict_json(calls[0]["function"]["arguments"])!={}
+                or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,160}",calls[0]["id"])):
+            raise ValueError
+        return calls[0]["id"]
+    except (TypeError,IndexError,KeyError,ValueError,AttributeError,RecursionError):
+        raise Stop("只允許一次無參數的 get_context_status 查詢。") from None
+
+
+class Gateway:
+    def __init__(self, url, model, key):
+        self.url, self.model, self._key = endpoint(url), model_name(model), key
+        self.on_usage=None
+        self.include_usage=True
+        self.context_tool=None
+
+    def ask(self, system, payload):
+        messages = [{"role": "system", "content": system}, {"role": "user", "content": encode(payload)}]
+        return self._post(messages, structured=True)
+
+    def chat(self, messages, stream=False, publish=None):
+        if self.context_tool is None:
+            return self._post(messages, structured=False, stream=stream, publish=publish)
+        if stream:
+            raise Stop("使用 Context 工具時請關閉串流。")
+        first=self._post(messages,structured=False,offer=True)
+        if isinstance(first,str):
+            return first
+        result=self.context_tool()
+        call={"id":first["id"],"type":"function","function":{"name":"get_context_status","arguments":"{}"}}
+        second=messages+[{"role":"assistant","content":None,"tool_calls":[call]},
+                         {"role":"tool","tool_call_id":call["id"],"content":encode(result)}]
+        return self._post(second,structured=False,via=True)
+
+    def _post(self, messages, structured, stream=False, publish=None, offer=False, via=False):
+        params=dict(model=self.model, stream=stream, messages=messages)
+        if stream and self.include_usage:
+            params["stream_options"]={"include_usage":True}
+        if offer:
+            params.update(tools=[CONTEXT_TOOL],tool_choice="auto")
+        meta={"ok":False,"stream":stream,"tool":via,"include":self.include_usage}
+        try:
+            result=self._request(params,structured,stream,publish,meta,offer)
+            meta["ok"]=True
+            return result
+        finally:
+            if self.on_usage and meta.get("attempt"):
+                self.on_usage(meta)
+
+    def _request(self,params,structured,stream,publish,meta,offer):
+        u = urlsplit(self.url)
+        body = encode(params).encode("utf-8")
+        if len(self._key) >= 8 and self._key.encode() in body:
+            raise Stop("輸入中疑似含有 API Key，已停止傳送。")
+        if u.scheme == "https":
+            con = http.client.HTTPSConnection(u.hostname, u.port, timeout=90, context=ssl.create_default_context())
+        else:
+            con = http.client.HTTPConnection(u.hostname, u.port, timeout=90)
+        try:
+            meta["attempt"]=True
+            con.request("POST", u.path, body, {
+                "Content-Type": "application/json",
+                "Authorization": "Bearer " + self._key,
+                "Accept": "text/event-stream" if stream else "application/json",
+            })
+            res = con.getresponse()
+            if res.status != 200:
+                hint = {401: "請檢查金鑰", 403: "請檢查存取權限", 404: "請檢查 API 路徑與模型",
+                        429: "已達速率或額度上限"}.get(res.status, "請檢查 Gateway，程式不會跟隨轉址")
+                raise Stop(f"HTTP {res.status}，{hint}。")
+            if stream and res.getheader("Content-Type", "").split(";")[0].strip().lower()=="text/event-stream":
+                return streamed_text(res, self._key, publish or (lambda part: None),meta)
+            raw = res.read(1_048_577)
+            if len(raw) > 1_048_576:
+                raise Stop("回應超過 1 MiB 上限。")
+            try:
+                envelope=strict_json(raw.decode("utf-8"))
+            except (ValueError,RecursionError):
+                raise Stop("回覆不是有效的 Chat Completions JSON 封包。") from None
+            if isinstance(envelope,dict):
+                meta["usage"]=envelope.get("usage")
+            if offer:
+                call=tool_id(envelope)
+                if call:
+                    return {"id":call}
+            if structured:
+                return unpack(raw, self._key)
+            return chat_text(message_text(raw, self._key), self._key)
+        except (socket.timeout, TimeoutError):
+            raise Stop("連線逾時，未自動重送。") from None
+        except (OSError, http.client.HTTPException, UnicodeError, ValueError):
+            raise Stop("無法連線，請檢查 Gateway、網路與 TLS 憑證。") from None
+        finally:
+            con.close()
+
+
+class Budget:
+    """No automatic retries. Check the elapsed allowance before each new request."""
+    def __init__(self, client, maximum):
+        self.client = client
+        self.used = 0
+        self.maximum = maximum
+        self.end = time.monotonic() + (240 if maximum <= 2 else 720)
+
+    def ask(self, system, payload):
+        if self.used >= self.maximum or time.monotonic() >= self.end:
+            raise Stop("本輪已達請求或時間上限。")
+        self.used += 1
+        print(f"  · 請求 {self.used}/{self.maximum}", flush=True)
+        return self.client.ask(system, payload)
