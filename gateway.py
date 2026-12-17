@@ -20,6 +20,39 @@ class FormatError(Stop):
     pass
 
 
+class Expired(Stop):
+    """The elapsed allowance for one request ran out."""
+    def __init__(self):
+        super().__init__(f"單次請求超過 {REQUEST_LIMIT} 秒上限，已停止接收，未自動重送。")
+
+
+SOCKET_WAIT = 90      # longest silence while waiting for the next bytes
+REQUEST_LIMIT = 600   # total time for one request, including keep-alive packets
+USAGE_WAIT = 5        # after finish_reason=stop, only the usage packet is missing
+
+
+class Clock:
+    """Call tick() before each blocking read. check() may raise Stop to cancel."""
+    def __init__(self, check=None):
+        self.check, self.sock = check, None
+        self.end = time.monotonic() + REQUEST_LIMIT
+
+    def tick(self):
+        if self.check:
+            self.check()
+        left = self.end - time.monotonic()
+        if left <= 0:
+            raise Expired
+        if self.sock is not None:
+            try:
+                self.sock.settimeout(min(SOCKET_WAIT, left))
+            except OSError:
+                pass  # The response was fully received and the socket is closed.
+
+    def closing(self):
+        self.end = min(self.end, time.monotonic() + USAGE_WAIT)
+
+
 def encode(x):
     return json.dumps(x, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
@@ -141,14 +174,21 @@ def chat_text(text, key):
     return text
 
 
-def streamed_text(response, key, publish, meta=None):
+def streamed_text(response, key, publish, meta=None, clock=None):
     """Parse OpenAI Chat Completions SSE without accepting tool calls."""
+    clock = clock or Clock()
     total = 0
     finished = False
     output = ""
     try:
         while True:
-            line = response.readline(262145)
+            try:
+                clock.tick()
+                line = response.readline(262145)
+            except (OSError, http.client.HTTPException, Expired):
+                if finished:
+                    break  # The answer is complete. Only its usage is unreported.
+                raise
             if not line:
                 break
             total += len(line)
@@ -200,6 +240,8 @@ def streamed_text(response, key, publish, meta=None):
                         pos = output.find(key[0], pos+1)
                 publish(visible)
             if reason == "stop":
+                if not finished:
+                    clock.closing()
                 finished = True
                 # include_usage typically arrives AFTER stop with choices=[].
                 if meta is None or meta.get("usage") or not meta.get("include"):
@@ -245,6 +287,7 @@ class Gateway:
         self.on_usage=None
         self.include_usage=True
         self.context_tool=None
+        self.on_packet=None
 
     def ask(self, system, payload):
         messages = [{"role": "system", "content": system}, {"role": "user", "content": encode(payload)}]
@@ -281,13 +324,14 @@ class Gateway:
 
     def _request(self,params,structured,stream,publish,meta,offer):
         u = urlsplit(self.url)
+        clock = Clock(self.on_packet)
         body = encode(params).encode("utf-8")
         if len(self._key) >= 8 and self._key.encode() in body:
             raise Stop("輸入中疑似含有 API Key，已停止傳送。")
         if u.scheme == "https":
-            con = http.client.HTTPSConnection(u.hostname, u.port, timeout=90, context=ssl.create_default_context())
+            con = http.client.HTTPSConnection(u.hostname, u.port, timeout=SOCKET_WAIT, context=ssl.create_default_context())
         else:
-            con = http.client.HTTPConnection(u.hostname, u.port, timeout=90)
+            con = http.client.HTTPConnection(u.hostname, u.port, timeout=SOCKET_WAIT)
         try:
             meta["attempt"]=True
             con.request("POST", u.path, body, {
@@ -295,16 +339,23 @@ class Gateway:
                 "Authorization": "Bearer " + self._key,
                 "Accept": "text/event-stream" if stream else "application/json",
             })
+            clock.sock = con.sock  # con drops its reference when the server closes.
             res = con.getresponse()
             if res.status != 200:
                 hint = {401: "請檢查金鑰", 403: "請檢查存取權限", 404: "請檢查 API 路徑與模型",
                         429: "已達速率或額度上限"}.get(res.status, "請檢查 Gateway，程式不會跟隨轉址")
                 raise Stop(f"HTTP {res.status}，{hint}。")
             if stream and res.getheader("Content-Type", "").split(";")[0].strip().lower()=="text/event-stream":
-                return streamed_text(res, self._key, publish or (lambda part: None),meta)
-            raw = res.read(1_048_577)
-            if len(raw) > 1_048_576:
-                raise Stop("回應超過 1 MiB 上限。")
+                return streamed_text(res, self._key, publish or (lambda part: None),meta,clock)
+            raw = b""
+            while True:
+                clock.tick()
+                part = res.read1(65536)
+                if not part:
+                    break
+                raw += part
+                if len(raw) > 1_048_576:
+                    raise Stop("回應超過 1 MiB 上限。")
             try:
                 envelope=strict_json(raw.decode("utf-8"))
             except (ValueError,RecursionError):
@@ -319,6 +370,8 @@ class Gateway:
                 return unpack(raw, self._key)
             return chat_text(message_text(raw, self._key), self._key)
         except (socket.timeout, TimeoutError):
+            if time.monotonic() >= clock.end:
+                raise Expired from None
             raise Stop("連線逾時，未自動重送。") from None
         except (OSError, http.client.HTTPException, UnicodeError, ValueError):
             raise Stop("無法連線，請檢查 Gateway、網路與 TLS 憑證。") from None

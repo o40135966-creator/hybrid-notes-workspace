@@ -347,7 +347,13 @@ class App:
                 require(not job["stop"], "已停止接收。")
                 job["partial"] = text
 
+        def still_wanted():
+            # Reasoning and keep-alive packets carry no text, so publish() never sees them.
+            with self.lock:
+                require(not job["stop"], "已停止接收。")
+
         messages = chat.prepare(db, job["chat"], job["turn"], self.key)
+        client.on_packet = still_wanted
         if job["contextTool"]:
             info = meter.tool_snapshot(db, job["chat"])
 
