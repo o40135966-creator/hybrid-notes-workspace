@@ -43,12 +43,12 @@ class EnvFile(Base):
     def test_values_survive_a_round_trip_and_other_lines_stay(self):
         self.env.write_text("# 我的註解\nOTHER=1\nexport HYBRID_MODEL = old # 舊的\nHYBRID_API_KEY=a\nHYBRID_API_KEY=b\n",
                             encoding="utf-8")
-        settings.save(self.env, url=FULL, model="org/m:1", key=KEY, soul="有 空格.md", chat="", run="甲'乙")
+        settings.save(self.env, url=FULL, model="org/m:1", key=KEY, ca="my certs/a.crt", soul="有 空格.md", chat="", run="甲'乙")
         text = self.env.read_text(encoding="utf-8")
         self.assertTrue(text.startswith("# 我的註解\nOTHER=1\n"))
         self.assertEqual(text.count("HYBRID_API_KEY"), 1)
         self.assertEqual(settings.load(self.env),
-                         dict(url=FULL, model="org/m:1", key=KEY, soul="有 空格.md", chat="", run="甲'乙"))
+                         dict(url=FULL, model="org/m:1", key=KEY, ca="my certs/a.crt", soul="有 空格.md", chat="", run="甲'乙"))
         self.assertEqual(self.env.stat().st_mode & 0o077, 0)
         with self.assertRaises(Stop):
             settings.save(self.env, soul="a\nHYBRID_URL=evil")

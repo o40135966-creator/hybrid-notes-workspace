@@ -1,6 +1,7 @@
 """Chat Completions adapter for an explicitly selected Chat Completions endpoint."""
 import errno
 import getpass
+import hashlib
 import http.client
 import json
 import os
@@ -10,6 +11,7 @@ import ssl
 import sys
 import time
 import warnings
+from pathlib import Path
 from urllib.parse import urlsplit
 
 
@@ -32,6 +34,49 @@ REQUEST_LIMIT = 600   # total time for one request, including keep-alive packets
 USAGE_WAIT = 5        # after finish_reason=stop, only the usage packet is missing
 
 
+def ca_path(raw):
+    """Relative paths start at the project folder, not at the current directory."""
+    return Path(__file__).resolve().parent / Path(raw).expanduser()
+
+
+def ca_data(raw):
+    """Return PEM text for the chosen certificate file. DER files are converted."""
+    try:
+        with ca_path(raw).open("rb") as f:
+            data = f.read(1048577)
+    except (OSError, ValueError, RuntimeError):
+        raise Stop("讀不到憑證檔，請檢查路徑與讀取權限。") from None
+    if b"PRIVATE KEY" in data:
+        raise Stop("這個檔案含有私鑰。請改用只含憑證的 .crt，私鑰應只留在 Gateway。")
+    try:
+        if len(data) > 1048576:
+            raise ValueError
+        blocks = re.findall(r"-----BEGIN CERTIFICATE-----.+?-----END CERTIFICATE-----", data.decode("latin-1"), re.S)
+        pem = "\n".join(blocks) if blocks else ssl.DER_cert_to_PEM_cert(data)
+        ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT).load_verify_locations(cadata=pem)
+        return pem
+    except (ValueError, ssl.SSLError):
+        raise Stop("憑證檔格式不符，請使用 PEM 或 DER 格式的 .crt、.cer 或 .pem。") from None
+
+
+def ca_fingerprint(raw):
+    first = ca_data(raw).split("-----END CERTIFICATE-----")[0] + "-----END CERTIFICATE-----"
+    digest = hashlib.sha256(ssl.PEM_cert_to_DER_cert(first.strip())).hexdigest().upper()
+    return ":".join(digest[i:i+2] for i in range(0, 64, 2))
+
+
+def tls_context(ca=""):
+    """System trust plus one chosen certificate. Chain, dates and host name are always checked."""
+    context = ssl.create_default_context()
+    if ca:
+        context.load_verify_locations(cadata=ca_data(ca))
+        # Accept the server certificate itself, not only its root. Python 3.13 also began to
+        # refuse private certificates that lack optional extensions, so use the earlier rule.
+        context.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
+        context.verify_flags &= ~ssl.VERIFY_X509_STRICT
+    return context
+
+
 def explain(exc, url):
     """Name the likely cause with fixed text. Never echo server data."""
     u = urlsplit(url)
@@ -41,7 +86,7 @@ def explain(exc, url):
             return f"TLS 憑證與 {u.hostname} 不符。請改用憑證上的名稱或 IP，或重新簽發憑證。"
         if exc.verify_code in (9, 10):
             return "TLS 憑證尚未生效或已過期。請檢查憑證日期與本機時間。"
-        return "TLS 憑證不受信任，可能是自簽憑證。請參考 README 的「連線失敗」加入信任。"
+        return "TLS 憑證不受信任，可能是自簽憑證。請在「模型設定」的憑證檔填入 Gateway 的 .crt 路徑。"
     if isinstance(exc, ssl.SSLError):
         return f"{where} 無法建立 TLS 連線。這個連接埠可能只提供 HTTP，請檢查網址與連接埠。"
     if isinstance(exc, socket.gaierror):
@@ -308,8 +353,9 @@ def tool_id(value):
 
 
 class Gateway:
-    def __init__(self, url, model, key):
+    def __init__(self, url, model, key, ca=""):
         self.url, self.model, self._key = endpoint(url), model_name(model), key
+        self.ca = ca
         self.on_usage=None
         self.include_usage=True
         self.context_tool=None
@@ -356,7 +402,7 @@ class Gateway:
         if len(self._key) >= 8 and self._key.encode() in body:
             raise Stop("輸入中疑似含有 API Key，已停止傳送。")
         if u.scheme == "https":
-            con = http.client.HTTPSConnection(u.hostname, u.port, timeout=SOCKET_WAIT, context=ssl.create_default_context())
+            con = http.client.HTTPSConnection(u.hostname, u.port, timeout=SOCKET_WAIT, context=tls_context(self.ca))
         else:
             con = http.client.HTTPConnection(u.hostname, u.port, timeout=SOCKET_WAIT)
         try:

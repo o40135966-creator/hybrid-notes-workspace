@@ -840,6 +840,8 @@ function setup(transfer=false){
     <label class="field">模型 ID<input type="text" id="model" placeholder="填入服務提供的模型名稱" maxlength="180" autocomplete="off" value="${h(state.model)}"></label>
     <label class="field">API Key<input type="password" id="key" autocomplete="new-password" spellcheck="false" maxlength="4096" placeholder="${state.hasKey?'已載入，留空沿用相同連線的金鑰':'可先留空，傳送訊息前再輸入'}"></label>
     <label class="check editCheck"><input type="checkbox" id="saveKey" ${state.keySaved?'checked':''}>把 API Key 一併存入 .env（明文，下次啟動自動載入）</label>
+    <label class="field">Gateway 憑證檔（選填，自簽或私有 CA 才需要）<input type="text" id="caFile" autocomplete="off" spellcheck="false" maxlength="1000" placeholder="例如 certs/gateway.crt" value="${h(state.ca)}"></label>
+    <p class="meterHelp caPrint">${state.caPrint?'已載入，SHA-256 指紋　'+h(state.caPrint):'填執行本服務那台機器上的 .crt 路徑，不是私鑰 .key。相對路徑從專案根目錄算起。'}</p>
     <label class="field">預設 SOUL 角色<select id="soul">${soulOptions(state.soul)}</select></label>
     <p class="meterHelp" id="soulHint"></p>
     <div class="promptPair"><label class="field">模型指令預設 prompt<select id="promptChat">${promptOptions('chat',state.prompts?.chat)}</select></label>
@@ -1095,7 +1097,7 @@ async function action(a,id,el){
     case 'saveSetup':{
       const key=$('#key').value.trim();
       await api('configure',{url:$('#url').value.trim(),model:$('#model').value.trim(),key,reuse:state.hasKey&&!key,
-        saveKey:$('#saveKey').checked===true,soul:$('#soul').value,prompts:{chat:$('#promptChat').value,run:$('#promptRun').value}});
+        saveKey:$('#saveKey').checked===true,ca:$('#caFile').value.trim(),soul:$('#soul').value,prompts:{chat:$('#promptChat').value,run:$('#promptRun').value}});
       $('#key').value='';
       const copy=draftAfterSetup, back=returnToJob;draftAfterSetup=null;returnToJob=null;
       const unsent=page==='chat' && (state.demo||!thread)&&!copy?draftText():'';

@@ -379,9 +379,10 @@ run("模型設定送出 SOUL、預設 prompt 與金鑰保存選項",live+`
   assert.ok(!/id="saveKey" checked/.test(modal.innerHTML));
   node('#soul').value='a.md';soulHint();assert.match(node('#soulHint').textContent,/角色說明/);
   node('#url').value=input.url;node('#model').value='tiny';node('#key').value='';node('#saveKey').checked=true;
-  node('#promptChat').value='一般';node('#promptRun').value='';
+  node('#promptChat').value='一般';node('#promptRun').value='';node('#caFile').value=' certs/g.crt ';
   await action('saveSetup');
   const sent=calls.find(c=>c.url==='/api/configure').data;
+  assert.equal(sent.ca,'certs/g.crt');
   assert.equal(sent.soul,'a.md');assert.equal(sent.saveKey,true);
   assert.equal(sent.prompts.chat,'一般');assert.equal(sent.prompts.run,'');
 `);

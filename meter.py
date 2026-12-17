@@ -1,10 +1,9 @@
 """Token accounting for Hybrid Notes. Persist counts, never raw API responses."""
 import http.client
 import re
-import ssl
 from urllib.parse import quote, urlsplit
 
-from gateway import Stop, endpoint, explain, model_name, strict_json
+from gateway import Stop, endpoint, explain, model_name, strict_json, tls_context
 
 FIELDS = ("max_model_len","context_length","context_window","context_window_tokens",
           "max_context_length","max_context_window","max_seq_len")
@@ -55,7 +54,7 @@ def parse_model(obj,model):
     return dict(limit=None,field="")
 
 
-def discover(url,model,key):
+def discover(url,model,key,ca=""):
     """Only the selected Gateway, no redirects, no probing with prompts."""
     u=urlsplit(endpoint(url))
     model=model_name(model)
@@ -65,7 +64,7 @@ def discover(url,model,key):
         routes.insert(0,(base+"/"+quote(model,safe=""),"models/{id}"))
     matched=False
     for path,kind in routes:
-        conn = (http.client.HTTPSConnection(u.hostname,u.port,timeout=10,context=ssl.create_default_context())
+        conn = (http.client.HTTPSConnection(u.hostname,u.port,timeout=10,context=tls_context(ca))
                 if u.scheme=="https" else http.client.HTTPConnection(u.hostname,u.port,timeout=10))
         try:
             conn.request("GET",path,headers={"Accept":"application/json","Authorization":"Bearer "+key})

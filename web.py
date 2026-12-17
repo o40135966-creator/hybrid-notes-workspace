@@ -17,7 +17,7 @@ import chat
 import meter
 import settings
 import tasks
-from gateway import Gateway, Stop, encode, endpoint, model_name, strict_json
+from gateway import Gateway, Stop, ca_fingerprint, encode, endpoint, model_name, strict_json
 from hybrid import HOME, Demo
 from review import CARDS, ROOT, document, eligible, fingerprint, suite
 from storage import Store, profile, report
@@ -146,7 +146,7 @@ class App:
         self.home.mkdir(mode=0o700, exist_ok=True, parents=True)
         self.lock = threading.RLock()
         self.token = secrets.token_hex(32)
-        self.url = self.model = self.key = self.soul = ""
+        self.url = self.model = self.key = self.soul = self.ca = self.ca_print = ""
         self.prompts = dict(chat="", run="")
         self.saved = False   # Is the current key also in .env?
         self.extra = {}      # Job id -> soul or prompt text, fixed at dispatch. Memory only.
@@ -161,6 +161,8 @@ class App:
             self.url, self.model, self.key = conf["url"], conf["model"], conf["key"] if conf["url"] else ""
             self.soul, self.prompts = conf["soul"], {k: conf[k] for k in ("chat", "run")}
             self.saved = bool(self.key)
+            self.ca = conf["ca"]
+            self.ca_print = ca_fingerprint(self.ca) if self.ca else ""
         except Stop as exc:
             self.warn = "無法載入模型設定。" + str(exc)
         self.demo = not self.url
@@ -214,12 +216,17 @@ class App:
         for kind, title in prompts.items():
             if title and title != self.prompts[kind]:
                 tasks.template(kind, title)
+        ca = p.get("ca", self.ca)
+        require(isinstance(ca, str) and len(ca) < 1024)
+        ca = ca.strip()
+        ca_print = ca_fingerprint(ca) if ca else ""
         store = p.get("saveKey", False)
         require(type(store) is bool)
         with ledger(self.home, profile(u, m)):
             pass
-        settings.save(self.env, url=u, model=m, key=key if store else "", soul=soul, **prompts)
+        settings.save(self.env, url=u, model=m, key=key if store else "", ca=ca, soul=soul, **prompts)
         self.url, self.model, self.key = u, m, key
+        self.ca, self.ca_print = ca, ca_print
         self.soul, self.prompts, self.saved = soul, dict(prompts), store and bool(key)
         self.warn = ""
         self.change(False)
@@ -245,7 +252,7 @@ class App:
         return dict(rev=self.rev, workspace=db.scope, demo=self.demo, model=self.model, url=self.url, hasKey=bool(self.key),
                     version=v, active=cards, cards=CARDS, notes=notes, trials=trials, history=db.history(),
                     job=self.job.copy() if self.job else None, warning=self.warn or broken, templates=templates, souls=settings.souls(),
-                    soul=self.soul, prompts=self.prompts, keySaved=self.saved, envFile=str(self.env), example=SAMPLES[3][0],
+                    soul=self.soul, prompts=self.prompts, keySaved=self.saved, ca=self.ca, caPrint=self.ca_print, envFile=str(self.env), example=SAMPLES[3][0],
                     window=meter.info(db), chats=sessions if not self.demo else [], sessions=sessions,
                     tasks=tasks.listing(db, self.job), paused=self.paused, pulse=self.pulse)
 
@@ -411,7 +418,7 @@ class App:
                 if self.demo:
                     client = Offline(sample(db.get(job["note"])) if kind == "run" else None)
                 else:
-                    client = Gateway(self.url, self.model, self.key)
+                    client = Gateway(self.url, self.model, self.key, self.ca)
                     client.on_usage = lambda meta: meter.record(db, kind, job.get("turn"), meta)
                 progress = Progress(self, job, client)
                 if kind == "chat":
@@ -452,7 +459,7 @@ class App:
                 require(p.get("rev")==self.rev and p.get("confirm") is True, "工作區已變動，請重新整理。")
                 require(not self.demo and self.key, "請先連接模型並輸入金鑰。")
                 require(not self.busy(), "請等目前的工作完成。")
-                connection=(self.url,self.model,self.key)
+                connection=(self.url,self.model,self.key,self.ca)
             probe=meter.discover(*connection)
             with self.lock:
                 require(p.get("rev")==self.rev and not self.busy(), "工作區已變動，請重新查詢。")

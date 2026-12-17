@@ -9,9 +9,9 @@ from storage import atomic_write
 
 SOULS = ROOT / "souls"
 MAX_SOUL = 8000
-NAMES = dict(url="HYBRID_URL", model="HYBRID_MODEL", key="HYBRID_API_KEY", soul="HYBRID_SOUL",
+NAMES = dict(url="HYBRID_URL", model="HYBRID_MODEL", key="HYBRID_API_KEY", ca="HYBRID_CA_FILE", soul="HYBRID_SOUL",
              chat="HYBRID_PROMPT_CHAT", run="HYBRID_PROMPT_RUN")
-DEFAULTS = dict(url="", model="", key="", soul="", chat="一般任務指令", run="證據優先核對")
+DEFAULTS = dict(url="", model="", key="", ca="", soul="", chat="一般任務指令", run="證據優先核對")
 ENTRY = re.compile(r"\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)")
 
 

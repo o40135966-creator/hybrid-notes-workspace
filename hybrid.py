@@ -101,7 +101,8 @@ def menu(home):
     def connect():
         nonlocal client
         if client is None:
-            client = Gateway(url, model, read_secret(url, settings.load(path)["key"]))
+            saved = settings.load(path)
+            client = Gateway(url, model, read_secret(url, saved["key"]), saved["ca"])
         return client
 
     try:

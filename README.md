@@ -10,6 +10,7 @@ LLM 設定存在專案根目錄的 `.env`。可以在網頁的「模型設定」
 |---|---|
 | `HYBRID_URL`、`HYBRID_MODEL` | Gateway 網址與模型 ID |
 | `HYBRID_API_KEY` | 選填。網頁預設不寫入，勾選「把 API Key 一併存入 .env」才會以明文保存 |
+| `HYBRID_CA_FILE` | 選填。Gateway 使用自簽憑證或私有 CA 時，填 .crt 路徑。相對路徑從專案根目錄算起 |
 | `HYBRID_SOUL` | 預設 SOUL，填 souls 資料夾內的檔名，留空不使用 |
 | `HYBRID_PROMPT_CHAT`、`HYBRID_PROMPT_RUN` | 模型指令與筆記核對預設的 prompt 模板名稱，留空不使用 |
 
@@ -158,7 +159,7 @@ python3 web.py
 
 ## 測試與原始碼
 
-執行 `python3 -m unittest -v` 進行 77 項 Python 測試，僅使用臨時資料庫與本機模擬服務。可選用 Node.js 20 以上執行 `node --test test_ui.cjs`，另測 24 組前端畫面邏輯。這些測試未使用真實 Gateway，亦不包含瀏覽器截圖驗收。日常使用無需安裝 Node.js。
+執行 `python3 -m unittest -v` 進行 80 項 Python 測試，僅使用臨時資料庫與本機模擬服務。可選用 Node.js 20 以上執行 `node --test test_ui.cjs`，另測 24 組前端畫面邏輯。這些測試未使用真實 Gateway，亦不包含瀏覽器截圖驗收。日常使用無需安裝 Node.js。
 
 tasks.py 保存任務與中斷紀錄，web.py 管理佇列、工作階段和執行流程。模型資料查詢與用量紀錄位於 meter.py。Web 入口為 web.py，前端位於 ui/。chat.py 管理每段對話與記憶範圍，gateway.py 負責請求及串流處理。筆記格式、命令列、RSI 設計及錯誤排查請參閱下方。
 
@@ -249,7 +250,7 @@ python3 hybrid.py
 - **連線逾時**　單次 socket 等待上限 90 秒，單次請求從送出到收完最多 600 秒（gateway.py 的 REQUEST_LIMIT）。每輪在啟動新請求前檢查時間，筆記為 240 秒，實驗為 720 秒。筆記與實驗的時間上限不會中斷已送出的請求。請求數上限無法取代服務端費用或 Token 上限。中斷時只有已提交到 SQLite 的結果可恢復。
 - **連線失敗**　訊息會指出可能原因。在執行 web.py 的同一台機器用 `curl -v 你的網址/models` 可以交叉確認，收到 401 代表網路與 TLS 已經通了。
   - 拒絕連線：Gateway 沒有啟動、連接埠不對，或只監聽 127.0.0.1。VM 與容器裡的 127.0.0.1 指向自己。
-  - 憑證不受信任：向 Gateway 管理者取得簽發憑證的 CA（自簽時為憑證本身），核對指紋後執行 `SSL_CERT_FILE=/路徑/ca.crt python3 web.py`。憑證的 SAN 必須包含網址使用的名稱或 IP。程式沒有略過憑證檢查的選項，因為金鑰會隨請求送出。
+  - 憑證不受信任：向 Gateway 管理者取得簽發憑證的 CA（自簽時為憑證本身），放到執行 web.py 的機器，在「模型設定」的憑證檔填入路徑，儲存後核對顯示的 SHA-256 指紋。支援 PEM 與 DER，不接受含私鑰的檔案。這張憑證只用於連接 Gateway，不會改動系統信任清單。憑證的 SAN 必須包含網址使用的名稱或 IP。程式沒有略過憑證檢查的選項，因為金鑰會隨請求送出。
   - 只有 HTTP 的遠端 Gateway：可用 SSH 通道 `ssh -N -L 8787:127.0.0.1:8787 使用者@主機`，再把網址設為 `http://127.0.0.1:8787/v1`。
 - **格式不符**　先用內建短例確認服務能輸出結構化 JSON。程式不會將格式失敗自動判成模型能力退步。
 
