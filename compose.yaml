@@ -1,0 +1,30 @@
+# 在專案資料夾執行 docker compose up -d，再開啟 http://127.0.0.1:8765/#tasks
+# 專案資料夾直接掛進容器，修改後執行 docker compose restart 即可，不需要重建映像。
+services:
+  hybrid-notes:
+    image: python:3.13-slim
+    container_name: hybrid-notes
+    working_dir: /app
+    command: ["python3", "web.py", "--no-open", "--port", "8765"]
+    # 共用主機網路：服務仍只監聽 127.0.0.1，也能連到主機上的 Gateway。僅適用 Linux。
+    network_mode: host
+    # 需與主機帳號相同。不是 1000 時，在 .env 加上 HYBRID_UID 和 HYBRID_GID（執行 id -u、id -g 查看）。
+    user: "${HYBRID_UID:-1000}:${HYBRID_GID:-1000}"
+    environment:
+      HOME: /data
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - .:/app
+      # 和直接執行 web.py 共用同一份對話與筆記。
+      - type: bind
+        source: ${HOME}/.local/state/hybrid-notes
+        target: /data/.local/state/hybrid-notes
+        bind:
+          create_host_path: false
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_signal: SIGINT
+    restart: unless-stopped

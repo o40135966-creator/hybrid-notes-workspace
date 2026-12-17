@@ -45,6 +45,30 @@ python3 web.py
 - 有舊設定時會依照相同的 Gateway 和模型 ID 讀取既有資料，無需搬動資料庫。開啟網頁並不會自動呼叫模型。選右上角的工作區名稱可切換離線示範。
 - 瀏覽器版與 CLI 共用設定和正式資料庫，請擇一執行。終端機按 Ctrl+C 關閉本機服務，關閉瀏覽器頁籤時服務仍會繼續。
 
+## 用 Docker 執行（選用）
+
+適用於 Linux 上的 Docker Engine 與 Compose。容器使用主機網路，服務仍只監聽 127.0.0.1，也能連到主機上的 Gateway。Docker Desktop 的主機網路行為不同，建議直接執行 web.py。
+
+```bash
+mkdir -p ~/.local/state/hybrid-notes
+docker compose up -d
+```
+
+開啟 http://127.0.0.1:8765/#tasks 。
+
+| 想做的事 | 指令 |
+|---|---|
+| 修改程式、`.env` 後套用 | `docker compose restart` |
+| 修改 `souls/` 或 `templates.json` | 重新整理網頁即可 |
+| 看紀錄 | `docker compose logs -f` |
+| 停止並移除容器 | `docker compose down`，資料會保留 |
+| 修改 `compose.yaml` 後套用 | `docker compose up -d` |
+
+- 專案資料夾直接掛進容器，因此沒有 Dockerfile，修改後不需重建。對話與筆記和直接執行 web.py 共用，兩種方式可以隨時切換，但不能同時執行。
+- 主機帳號的 `id -u` 不是 1000 時，在 `.env` 加上 `HYBRID_UID` 與 `HYBRID_GID`。請不要用 sudo 執行，否則會使用 root 的家目錄。
+- 憑證請放在專案的 `certs/`，容器看不到專案以外的路徑。
+- 重開機後容器會自動啟動。未把 API Key 存入 `.env` 時，每次重啟都要重新輸入。
+
 ## 任務中心與多個工作階段
 
 工作階段（Session）對應一段獨立的對話。你可以同時建立多個主題，在不同工作階段下發任務，再從「全部任務」一起查看。所有工作階段共用當前模型設定與一個先進先出的執行佇列。
