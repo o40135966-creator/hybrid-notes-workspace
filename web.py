@@ -225,9 +225,10 @@ class App:
             current = base == v and e["base"] == cards and fp == e["fingerprint"]
             trials.append(dict(id=idx, base=base, card=e["card"], passed=passed, current=current))
         sessions = chat.listing(db)
+        templates, broken = tasks.templates()
         return dict(rev=self.rev, workspace=db.scope, demo=self.demo, model=self.model, url=self.url, hasKey=bool(self.key),
                     version=v, active=cards, cards=CARDS, notes=notes, trials=trials, history=db.history(),
-                    job=self.job.copy() if self.job else None, warning=self.warn, example=SAMPLES[3][0],
+                    job=self.job.copy() if self.job else None, warning=self.warn or broken, templates=templates, example=SAMPLES[3][0],
                     window=meter.info(db), chats=sessions if not self.demo else [], sessions=sessions,
                     tasks=tasks.listing(db, self.job), paused=self.paused, pulse=self.pulse)
 

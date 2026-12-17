@@ -318,3 +318,38 @@ run("任務表單的 Context 與串流互斥，並顯示正確請求數",deskInp
   assert.equal(jobInputs().stream,true);
   assert.equal(jobInputs().count,1);
 `);
+
+const live=`
+  input.demo=false;input.hasKey=true;input.model='tiny';input.url='http://127.0.0.1:8787/v1/chat/completions';
+  input.templates=[{group:'1 準備',title:'範圍',text:'確認範圍\\n目標：【請填：網域】'},{group:'4 報告',title:'<b>摘要</b>',text:'寫摘要'}];
+  input.sessions=[{id:7,last:0,count:0,title:'甲案'}];input.tasks=[];
+  globalThis.queued={id:'task1',session:7};globalThis.details={task1:{id:'task1'}};
+  page='tasks';await refresh();
+  node('[name=dispatchKind]:checked').value='chat';node('#dispatchSession').value='7';
+`;
+run("模板分組、轉義與保留已輸入的內容",live+`
+  await action('dispatch');
+  assert.match(modal.innerHTML,/<optgroup label="1 準備"><option value="0">範圍/);
+  assert.ok(!modal.innerHTML.includes('<b>摘要</b>'));
+  applyTemplate('0');
+  assert.equal(node('#jobTitle').value,'範圍');
+  applyTemplate('1');
+  assert.equal(node('#jobPrompt').value,'寫摘要');
+  node('#jobPrompt').value='我的資料';
+  applyTemplate('0');
+  assert.ok(node('#jobPrompt').value.startsWith('確認範圍'));
+  assert.ok(node('#jobPrompt').value.endsWith('我的資料'));
+  node('#jobPrompt').value='x'.repeat(7999);
+  assert.throws(()=>applyTemplate('0'),/8,000/);
+  assert.equal(node('#jobPrompt').value.length,7999);
+`);
+run("未填完的模板不能下發，但可存成待下發",live+`
+  await action('dispatch');applyTemplate('0');
+  await assert.rejects(action('submitJob'),/1 個欄位沒填/);
+  assert.equal(calls.some(c=>c.url==='/api/enqueue'),false);
+  await action('submitDraft');
+  assert.ok(calls.some(c=>c.url==='/api/draft'));
+  await action('dispatch');node('#jobPrompt').value='目標：example.com';
+  await action('submitJob');
+  assert.ok(calls.some(c=>c.url==='/api/enqueue'));
+`);

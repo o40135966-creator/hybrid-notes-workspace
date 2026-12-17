@@ -9,8 +9,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import chat
+import tasks
 import web
 from gateway import Stop, encode
+from review import ROOT, document, read_json
 
 
 class Queue(unittest.TestCase):
@@ -297,6 +300,31 @@ class Queue(unittest.TestCase):
                 ui.shutdown()
                 gateway.shutdown()
 
+
+class Templates(unittest.TestCase):
+    def test_bundled_templates_are_valid_and_have_fields_to_fill(self):
+        items, warning = tasks.templates()
+        self.assertEqual(warning, "")
+        self.assertEqual(len(items), 11)
+        self.assertEqual(len({t["title"] for t in items}), 11)
+        for t in items:
+            self.assertIn("【請填：", t["text"])
+            self.assertEqual(t["text"], chat.validate(t["text"], ""))
+
+    def test_broken_template_file_does_not_block_the_app(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/"templates.json"
+            self.assertEqual(tasks.templates(path), ([], ""))
+            good = dict(group="a", title="b", text=["c"])
+            for bad in ("{", "{}", "[1]", encode([dict(good, text="c")]), encode([dict(good, extra=1)]),
+                        encode([dict(good, text=["x"*8001])])):
+                path.write_text(bad, encoding="utf-8")
+                items, warning = tasks.templates(path)
+                self.assertEqual(items, [])
+                self.assertIn("templates.json", warning)
+
+    def test_red_team_example_note_can_be_imported(self):
+        document(read_json(ROOT/"example-redteam.json"))
 
 if __name__ == "__main__":
     unittest.main()

@@ -78,7 +78,7 @@ async function api(a,p={}){
 }
 // Task center. Keep selection and unsent composer content local to this tab.
 let sessionId=0, chosen='', detail=null, detailRequest=0, taskQuery='', statusFilter='', typeFilter='';
-let mobileDetail=false, editTask=null, returnToJob=null;
+let mobileDetail=false, editTask=null, returnToJob=null, appliedTemplate='';
 const kinds={chat:['模型指令','bubble'],run:['筆記核對','file'],evaluate:['RSI 實驗','lab']};
 const statuses={draft:['待下發','clock'],queued:['排隊中','layers'],running:['執行中','play'],
   done:['已完成','tick'],error:['失敗','fail'],cancelled:['已取消','stop'],interrupted:['已中斷','info']};
@@ -288,8 +288,27 @@ function sessionEditor(id=0){
     cancelBtn()+button('saveSession',s?'儲存名稱':'建立工作階段',s?'check':'plus','btn primary','data-id="'+id+'"'));
   $('#sessionName').focus();
 }
+function templateOptions(){
+  const groups=new Map();
+  (state.templates||[]).forEach((t,i)=>{
+    if(!groups.has(t.group))groups.set(t.group,[]);
+    groups.get(t.group).push('<option value="'+i+'">'+h(t.title)+'</option>');
+  });
+  return [...groups].map(([name,items])=>'<optgroup label="'+h(name)+'">'+items.join('')+'</optgroup>').join('');
+}
+function applyTemplate(value){
+  const t=value===''?null:state.templates[Number(value)];
+  if(!t)return;
+  const box=$('#jobPrompt'), old=box.value.trim();
+  // Never drop what the user typed. Their own text goes below the template.
+  const next=!old||old===appliedTemplate?t.text:t.text+'\n\n'+old;
+  if(next.length>8000){$('#jobTemplate').value='';throw Error('加上模板會超過 8,000 字，請先縮短任務指令。')}
+  const title=$('#jobTitle');
+  if(!title.value.trim()||state.templates.some(x=>x.title===title.value.trim()))title.value=t.title;
+  box.value=next;appliedTemplate=t.text;box.focus();
+}
 function jobForm(t=null){
-  editTask=t;
+  editTask=t;appliedTemplate='';
   const kind=t?.kind||(state.demo?(availableNotes().length?'run':'evaluate'):'chat');
   const session=t?.session||(page==='chat'?thread?.id:sessionId)||0;
   const options=sessions().map(s=>'<option data-last="'+s.last+'" value="'+s.id+'" '+(s.id===session?'selected':'')+'>'+h(s.title)+'</option>').join('');
@@ -300,6 +319,7 @@ function jobForm(t=null){
     '<label class="field">工作階段<select id="dispatchSession"><option value="">＋ 建立新工作階段</option>'+options+'</select></label>'+
     '<label class="field" id="newSessionField">新工作階段名稱<input id="newSessionTitle" maxlength="100" placeholder="留空沿用任務名稱"></label>'+
     '<label class="field">任務名稱<input id="jobTitle" maxlength="100" placeholder="選填，自動從內容產生" value="'+h(t?.title)+'"></label>'+
+    '<label class="field" id="jobTemplateField">套用模板<select id="jobTemplate"><option value="">不使用模板</option>'+templateOptions()+'</select></label>'+
     '<label class="field" id="jobPromptField">任務指令<textarea rows="5" id="jobPrompt" maxlength="8000" placeholder="寫下目標、要使用的資料與預期輸出…">'+h(t?.text)+'</textarea></label>'+
     '<div class="jobOptions" id="jobOptions"><label class="check"><input type="checkbox" id="jobStream">串流回覆</label>'+
       '<label class="check"><input type="checkbox" id="jobTool">本次允許 Context 工具</label></div>'+
@@ -330,6 +350,7 @@ function updateJobForm(){
   const needKey=kind==='chat'?!isReady():!state.demo&&!state.hasKey;
   $('#newSessionField').hidden=!!session;
   $('#jobPromptField').hidden=kind!=='chat'||state.demo;
+  $('#jobTemplateField').hidden=kind!=='chat'||state.demo||!state.templates?.length;
   $('#jobOptions').hidden=kind!=='chat'||!isReady();
   $('#jobNoteField').hidden=kind!=='run';
   $('[data-a="submitJob"]',modal).hidden=needKey||noNote;
@@ -348,6 +369,8 @@ function updateJobForm(){
 async function submitJob(draft){
   const input=jobInputs();
   if(input.kind==='chat'&&!input.text){$('#jobPrompt').focus();throw Error('請填寫任務指令。')}
+  const blank=!draft&&input.kind==='chat'&&input.text.match(/【請填：[^】]*】/g);
+  if(blank){$('#jobPrompt').focus();throw Error('還有 '+blank.length+' 個欄位沒填：'+blank[0]+'。沒有資料請寫「未提供」，或先儲存待下發。')}
   const response=await api(draft?'draft':'enqueue',{...input,confirm:!draft});
   editTask=null;modal.close();hideDrawer();
   if(page==='chat'||sessionId)sessionId=response.session||0;
@@ -1099,6 +1122,7 @@ document.addEventListener('change',async e=>{
   const el=e.target;
   try{
     if(el.id==='taskType'){typeFilter=el.value;updateList()}
+    if(el.id==='jobTemplate')applyTemplate(el.value);
     if(el.id==='jobTool'&&el.checked)$('#jobStream').checked=false;
     if(el.id==='jobStream'&&el.checked)$('#jobTool').checked=false;
     if(el.name==='dispatchKind'){$('#jobTool').checked=false;$('#jobStream').checked=false}

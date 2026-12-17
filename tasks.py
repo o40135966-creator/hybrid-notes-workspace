@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from gateway import Stop, encode, strict_json
 import chat
 import meter
+from review import ROOT, line, read_json
 
 
 def now():
@@ -22,6 +23,28 @@ def initialize(db):
         CREATE INDEX IF NOT EXISTS session_jobs ON jobs(scope,session);
         CREATE TABLE IF NOT EXISTS examples_loaded (scope TEXT PRIMARY KEY);
     """)
+
+
+def templates(path=ROOT / "templates.json"):
+    """User-editable prompts for the dispatch form. Returns (items, warning)."""
+    if not path.exists():
+        return [], ""
+    try:
+        data = read_json(path)
+        if not isinstance(data, list) or len(data) > 60:
+            raise ValueError
+        items = []
+        for t in data:
+            if (set(t) != {"group", "title", "text"} or not line(t["group"], 40) or not line(t["title"], 60)
+                    or not isinstance(t["text"], list) or not all(isinstance(x, str) for x in t["text"])):
+                raise ValueError
+            text = "\n".join(t["text"]).strip()
+            if not 1 <= len(text) <= chat.MAX_PROMPT:
+                raise ValueError
+            items.append(dict(group=t["group"], title=t["title"], text=text))
+        return items, ""
+    except (Stop, ValueError, TypeError):
+        return [], "無法載入 templates.json，請檢查格式。其他功能不受影響。"
 
 
 def make(kind, title, session, total, note=None):
