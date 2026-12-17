@@ -353,3 +353,35 @@ run("未填完的模板不能下發，但可存成待下發",live+`
   await action('submitJob');
   assert.ok(calls.some(c=>c.url==='/api/enqueue'));
 `);
+
+run("各任務預設 prompt、SOUL 選擇與取消",live+`
+  input.templates=[{kind:'run',group:'核對',title:'核對用',text:'x'},{kind:'chat',group:'通用',title:'一般',text:'任務：【請填：事項】'}];
+  input.prompts={chat:'一般',run:'核對用'};input.soul='a.md';
+  input.souls=[{name:'a.md',size:5,about:'說明',problem:''},{name:'bad<.md',size:0,about:'',problem:'太長'}];
+  await refresh();await action('dispatch');
+  assert.equal(node('#jobTemplate').value,'1');
+  assert.equal(node('#jobPrompt').value,'任務：【請填：事項】');
+  assert.match(modal.innerHTML,/<option value="a.md" selected>/);
+  assert.match(modal.innerHTML,/bad&lt;.md" disabled/);
+  assert.match(modal.innerHTML,/<option value="核對用" selected>/);
+  assert.ok(!templateOptions().includes('核對用'));
+  applyTemplate('');assert.equal(node('#jobPrompt').value,'');
+  node('#jobPrompt').value='做事';node('#jobSoul').value='a.md';
+  await action('submitJob');
+  assert.equal(calls.find(c=>c.url==='/api/enqueue').data.soul,'a.md');
+  node('[name=dispatchKind]:checked').value='run';node('#runPrompt').value='核對用';
+  assert.equal(jobInputs().prompt,'核對用');assert.equal(jobInputs().soul,'');
+`);
+run("模型設定送出 SOUL、預設 prompt 與金鑰保存選項",live+`
+  input.souls=[{name:'a.md',size:5,about:'角色說明',problem:''}];input.soul='';input.envFile='/x/.env';
+  await refresh();await action('setup');
+  assert.match(modal.innerHTML,/\\/x\\/.env/);
+  assert.ok(!/id="saveKey" checked/.test(modal.innerHTML));
+  node('#soul').value='a.md';soulHint();assert.match(node('#soulHint').textContent,/角色說明/);
+  node('#url').value=input.url;node('#model').value='tiny';node('#key').value='';node('#saveKey').checked=true;
+  node('#promptChat').value='一般';node('#promptRun').value='';
+  await action('saveSetup');
+  const sent=calls.find(c=>c.url==='/api/configure').data;
+  assert.equal(sent.soul,'a.md');assert.equal(sent.saveKey,true);
+  assert.equal(sent.prompts.chat,'一般');assert.equal(sent.prompts.run,'');
+`);

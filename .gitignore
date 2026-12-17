@@ -25,6 +25,7 @@ session.lock
 offline/
 note-*.md
 chat-*.md
+souls/*.local.md
 demo-note-*.md
 
 # Editor files and generated packages

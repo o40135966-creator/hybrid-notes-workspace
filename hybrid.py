@@ -7,18 +7,24 @@ from pathlib import Path
 import sqlite3
 import tempfile
 
-from gateway import Gateway, Stop, encode, endpoint, model_name, read_secret
+from gateway import Gateway, Stop, endpoint, model_name, read_secret
+import settings
 from review import ROOT, CARDS, document, read_json, eligible
-from storage import Store, atomic_write, profile, report, status, trial_text
+from storage import Store, profile, report, status, trial_text
 
 HOME = Path.home() / ".local" / "state" / "hybrid-notes"
 
 
 def setup(path):
-    print("設定 OpenAI 相容的 Chat Completions 服務。這兩個欄位會存檔，請勿在此輸入密鑰。")
+    print("設定 OpenAI 相容的 Chat Completions 服務。這兩個欄位會存到 .env，請勿在此輸入密鑰。")
     url = endpoint(input("Gateway 網址（例如 http://127.0.0.1:8787/v1）> ").strip())
     model = model_name(input("模型 ID > ").strip())
-    atomic_write(path, encode(dict(url=url, model=model)))
+    # A key saved for another address must never follow the new one.
+    try:
+        same = settings.load(path)["url"] == url
+    except Stop:
+        same = False
+    settings.save(path, url=url, model=model, **({} if same else {"key": ""}))
     return url, model
 
 
@@ -84,13 +90,10 @@ def manage(store):
 
 
 def menu(home):
-    path = home / "config.json"
-    if path.exists():
-        cfg = read_json(path)
-        if not isinstance(cfg, dict) or not all(isinstance(cfg.get(k), str) for k in ["url", "model"]):
-            raise Stop("設定檔格式錯誤，請使用 --setup 重設。")
-        url, model = endpoint(cfg["url"]), model_name(cfg["model"])
-    else:
+    path = settings.location()
+    conf = settings.load(path, home / "config.json")
+    url, model = conf["url"], conf["model"]
+    if not url:
         url, model = setup(path)
     store = Store(home, profile(url, model))
     client = None
@@ -98,7 +101,7 @@ def menu(home):
     def connect():
         nonlocal client
         if client is None:
-            client = Gateway(url, model, read_secret(url))
+            client = Gateway(url, model, read_secret(url, settings.load(path)["key"]))
         return client
 
     try:
@@ -152,7 +155,7 @@ def menu(home):
                     store = Store(home, profile(url, model))
                 elif choice == "8":
                     client = None
-                    print("下次請求會重新讀取 HYBRID_API_KEY 或隱藏輸入。")
+                    print("下次請求會重新讀取環境變數、.env 的 HYBRID_API_KEY，或要求隱藏輸入。")
                 else:
                     print("請選 1–8 或 q。")
             except Stop as e:
@@ -222,7 +225,7 @@ def main():
         except BlockingIOError:
             raise Stop("已有一個 Hybrid Notes 正在執行。") from None
         if args.setup:
-            setup(HOME / "config.json")
+            setup(settings.location())
         menu(HOME)
 
 

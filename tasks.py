@@ -35,16 +35,26 @@ def templates(path=ROOT / "templates.json"):
             raise ValueError
         items = []
         for t in data:
-            if (set(t) != {"group", "title", "text"} or not line(t["group"], 40) or not line(t["title"], 60)
+            t = {"kind": "chat", **t}
+            if (set(t) != {"kind", "group", "title", "text"} or t["kind"] not in ("chat", "run") or not line(t["group"], 40) or not line(t["title"], 60)
                     or not isinstance(t["text"], list) or not all(isinstance(x, str) for x in t["text"])):
                 raise ValueError
             text = "\n".join(t["text"]).strip()
-            if not 1 <= len(text) <= chat.MAX_PROMPT:
+            if not 1 <= len(text) <= (chat.MAX_PROMPT if t["kind"] == "chat" else 2000):
                 raise ValueError
-            items.append(dict(group=t["group"], title=t["title"], text=text))
+            items.append(dict(kind=t["kind"], group=t["group"], title=t["title"], text=text))
+        if len({(t["kind"], t["title"]) for t in items}) != len(items):
+            raise ValueError
         return items, ""
     except (Stop, ValueError, TypeError):
         return [], "無法載入 templates.json，請檢查格式。其他功能不受影響。"
+
+
+def template(kind, title):
+    for t in templates()[0]:
+        if t["kind"] == kind and t["title"] == title:
+            return t["text"]
+    raise Stop("找不到選定的 prompt 模板，請重新選擇。")
 
 
 def make(kind, title, session, total, note=None):

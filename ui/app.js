@@ -78,7 +78,7 @@ async function api(a,p={}){
 }
 // Task center. Keep selection and unsent composer content local to this tab.
 let sessionId=0, chosen='', detail=null, detailRequest=0, taskQuery='', statusFilter='', typeFilter='';
-let mobileDetail=false, editTask=null, returnToJob=null, appliedTemplate='';
+let mobileDetail=false, editTask=null, returnToJob=null, appliedTemplate='', useSoul=true;
 const kinds={chat:['模型指令','bubble'],run:['筆記核對','file'],evaluate:['RSI 實驗','lab']};
 const statuses={draft:['待下發','clock'],queued:['排隊中','layers'],running:['執行中','play'],
   done:['已完成','tick'],error:['失敗','fail'],cancelled:['已取消','stop'],interrupted:['已中斷','info']};
@@ -244,7 +244,8 @@ function taskPanel(){
     '<dl><dt>工作階段</dt><dd>'+(s?button('detailSession',h(s.title),'folder','sessionLink','data-id="'+s.id+'"'):'未指定')+'</dd>'+
     '<dt>建立時間</dt><dd>'+stamp(t.created)+'</dd>'+
     (t.ended&&!t.sample?'<dt>結束時間</dt><dd>'+stamp(t.ended)+'</dd>':'')+
-    '<dt>執行方式</dt><dd>'+(state.demo?'離線示範':h(state.model))+'</dd></dl>'+
+    '<dt>執行方式</dt><dd>'+(state.demo?'離線示範':h(state.model))+'</dd>'+
+    (t.soul?'<dt>SOUL</dt><dd>'+h(t.soul)+'</dd>':'')+(t.prompt?'<dt>核對 prompt</dt><dd>'+h(t.prompt)+'</dd>':'')+'</dl>'+
     (t.state==='running'?'<p class="stage" id="taskStage">'+h(t.stage)+' · '+t.step+' / '+t.total+'</p>':'')+
     (t.state==='queued'?'<p class="stage">'+('佇列第 '+t.position+' 項 · '+(state.paused?'等待恢復':'等待執行'))+'</p>':'')+
     (t.error?'<p class="message '+(t.state==='cancelled'?'':'error')+'">'+h(t.error)+'</p>':'')+
@@ -288,23 +289,39 @@ function sessionEditor(id=0){
     cancelBtn()+button('saveSession',s?'儲存名稱':'建立工作階段',s?'check':'plus','btn primary','data-id="'+id+'"'));
   $('#sessionName').focus();
 }
+function soulOptions(selected,none='不使用 SOUL'){
+  const list=state.souls||[];
+  return '<option value="">'+none+'</option>'+
+    (selected&&!list.some(s=>s.name===selected)?'<option value="" disabled>'+h(selected)+'（找不到檔案）</option>':'')+
+    list.map(s=>'<option value="'+h(s.name)+'" '+(s.problem?'disabled':s.name===selected?'selected':'')+'>'+h(s.name)+(s.problem?'（'+h(s.problem)+'）':'')+'</option>').join('');
+}
+function promptOptions(kind,selected){
+  return '<option value="">不使用模板</option>'+(state.templates||[]).filter(t=>t.kind===kind).map(t=>
+    '<option value="'+h(t.title)+'" '+(t.title===selected?'selected':'')+'>'+h(t.title)+'</option>').join('');
+}
 function templateOptions(){
   const groups=new Map();
   (state.templates||[]).forEach((t,i)=>{
+    if(t.kind==='run')return;
     if(!groups.has(t.group))groups.set(t.group,[]);
     groups.get(t.group).push('<option value="'+i+'">'+h(t.title)+'</option>');
   });
   return [...groups].map(([name,items])=>'<optgroup label="'+h(name)+'">'+items.join('')+'</optgroup>').join('');
 }
 function applyTemplate(value){
+  const box=$('#jobPrompt'), old=box.value.trim(), title=$('#jobTitle');
+  const named=state.templates.some(x=>x.title===title.value.trim());
   const t=value===''?null:state.templates[Number(value)];
-  if(!t)return;
-  const box=$('#jobPrompt'), old=box.value.trim();
+  if(!t){
+    if(appliedTemplate&&old===appliedTemplate)box.value='';
+    if(named)title.value='';
+    appliedTemplate='';return;
+  }
   // Never drop what the user typed. Their own text goes below the template.
   const next=!old||old===appliedTemplate?t.text:t.text+'\n\n'+old;
   if(next.length>8000){$('#jobTemplate').value='';throw Error('加上模板會超過 8,000 字，請先縮短任務指令。')}
-  const title=$('#jobTitle');
-  if(!title.value.trim()||state.templates.some(x=>x.title===title.value.trim()))title.value=t.title;
+  // The general template says nothing about the work, so let the content name the task.
+  if(!title.value.trim()||named)title.value=t.title===state.prompts?.chat?'':t.title;
   box.value=next;appliedTemplate=t.text;box.focus();
 }
 function jobForm(t=null){
@@ -320,14 +337,18 @@ function jobForm(t=null){
     '<label class="field" id="newSessionField">新工作階段名稱<input id="newSessionTitle" maxlength="100" placeholder="留空沿用任務名稱"></label>'+
     '<label class="field">任務名稱<input id="jobTitle" maxlength="100" placeholder="選填，自動從內容產生" value="'+h(t?.title)+'"></label>'+
     '<label class="field" id="jobTemplateField">套用模板<select id="jobTemplate"><option value="">不使用模板</option>'+templateOptions()+'</select></label>'+
+    '<label class="field" id="jobSoulField">SOUL 角色<select id="jobSoul">'+soulOptions(t?t.soul||'':state.soul)+'</select></label>'+
     '<label class="field" id="jobPromptField">任務指令<textarea rows="5" id="jobPrompt" maxlength="8000" placeholder="寫下目標、要使用的資料與預期輸出…">'+h(t?.text)+'</textarea></label>'+
     '<div class="jobOptions" id="jobOptions"><label class="check"><input type="checkbox" id="jobStream">串流回覆</label>'+
       '<label class="check"><input type="checkbox" id="jobTool">本次允許 Context 工具</label></div>'+
     '<label class="field" id="jobNoteField">待核對筆記<select id="jobNote">'+(notes||'<option value="">沒有可核對的筆記</option>')+'</select></label>'+
+    '<label class="field" id="runPromptField">核對 prompt<select id="runPrompt">'+promptOptions('run',t?t.prompt||'':state.prompts?.run)+'</select></label>'+
     '<div id="dispatchInfo" class="message"></div>',
     cancelBtn()+button('submitDraft','儲存待下發','edit','btn')+
     button('submitJob','確認下發','sendPlane','btn primary')+button('setup','連接模型','gear','btn primary')+
     button('gotoNotes','前往筆記','book','btn primary'),'large jobForm');
+  const preset=(state.templates||[]).findIndex(x=>x.kind==='chat'&&x.title===state.prompts?.chat);
+  if(!t&&isReady()&&preset>=0){$('#jobTemplate').value=String(preset);applyTemplate(String(preset))}
   updateJobForm();
 }
 function availableNotes(){
@@ -340,6 +361,7 @@ function jobInputs(){
   const name=title||(kind==='chat'?Array.from(text.replace(/\s+/g,' ')).slice(0,42).join(''):kind==='run'?n?.title:'比較新舊提示規則');
   const tool=kind==='chat'&&$('#jobTool').checked===true;
   return {kind,session,title,text:kind==='chat'?text:undefined,id:kind==='run'?n?.id:undefined,
+    soul:kind==='chat'?$('#jobSoul').value:'',prompt:kind==='run'&&!state.demo?$('#runPrompt').value:'',
     stream:kind==='chat'&&$('#jobStream').checked===true,contextTool:tool,includeUsage,
     sessionName:session?'':$('#newSessionTitle').value.trim()||name,last:Number($('#dispatchSession').selectedOptions?.[0]?.dataset.last??sessionBy(session)?.last??0),
     count:kind==='chat'?(tool?2:1):kind==='run'?n?.calls:7,fromDraft:editTask?.state==='draft'?editTask.id:null};
@@ -351,6 +373,8 @@ function updateJobForm(){
   $('#newSessionField').hidden=!!session;
   $('#jobPromptField').hidden=kind!=='chat'||state.demo;
   $('#jobTemplateField').hidden=kind!=='chat'||state.demo||!state.templates?.length;
+  $('#jobSoulField').hidden=kind!=='chat'||state.demo||!state.souls?.length;
+  $('#runPromptField').hidden=kind!=='run'||state.demo||noNote;
   $('#jobOptions').hidden=kind!=='chat'||!isReady();
   $('#jobNoteField').hidden=kind!=='run';
   $('[data-a="submitJob"]',modal).hidden=needKey||noNote;
@@ -359,7 +383,7 @@ function updateJobForm(){
   $('[data-a="setup"]',modal).hidden=!needKey||noNote;
   const expl={chat:'只帶入此工作階段最近 8 輪成功問答，結果會回到這段對話。',
     run:'只核對尚未作答的命題，依筆記設定決定是否延伸聯想。不傳送對話。',
-    evaluate:'用開發題與保留題測試規則，不傳送個人筆記或對話。套用前須由你核准。'};
+    evaluate:'用開發題與保留題測試規則，不傳送個人筆記或對話。為了公平比較，固定使用內建 prompt。套用前須由你核准。'};
   const target=state.demo?'使用內建範例，不會連線。':(!state.hasKey?'執行前請輸入 API Key。':
     '下發至 '+state.model+'（'+new URL(state.url).host+'），最多 '+count+' 次請求，可能計費。');
   $('#dispatchInfo').textContent=noNote?'此工作區目前沒有可核對的筆記。':kind==='chat'&&state.demo?
@@ -638,7 +662,7 @@ function chatPage(){
      <div class="composer"><textarea id="ask" rows="2" maxlength="8000" aria-label="聊天訊息" placeholder="輸入訊息，Shift + Enter 換行" autocomplete="off">${h(draftText())}</textarea>
      <p id="toolHint" class="toolHint" ${contextTool?'':'hidden'}>僅這次允許模型查詢已記錄的上限及本對話上一筆用量。自動關閉串流，最多兩次模型請求。</p>
      <div class="row chatControls"><div class="contextControls"><label class="check"><input type="checkbox" id="stream" ${stream?'checked':''}>串流回覆</label>
-       <label class="check"><input type="checkbox" id="contextTool" ${contextTool?'checked':''} ${ready?'':'disabled'}>Context 工具</label></div>
+       <label class="check"><input type="checkbox" id="contextTool" ${contextTool?'checked':''} ${ready?'':'disabled'}>Context 工具</label>${state.soul?`<label class="check" title="${h(state.soul)}"><input type="checkbox" id="useSoul" ${useSoul?'checked':''}>SOUL</label>`:''}</div>
        <small id="msgSize">${draftText().length.toLocaleString()} / 8,000</small>${cta}</div></div>
      <p class="notice">${ready?'傳送至 '+h(new URL(state.url).host)+'，可能計費。':'未連線時不會傳送訊息。'} 本機保留記錄，最多帶入最近 8 輪。</p>
    </div></div></main>`;
@@ -647,7 +671,7 @@ function chatInfo(){
   dialog('對話與隱私',`<div class="guide">
     <h3>直接對話</h3><p>先設定模型與金鑰，再用 Enter 傳送，Shift + Enter 換行。每次傳送通常發出一次請求，勾選工具時最多兩次，可能計費。工作階段共用一個佇列，排隊時可在任務中心檢視或取消。可依服務支援情況勾選串流回覆。</p>
     ${!state.demo?`<div class="endpoint"><b>${h(state.model)}</b><small>${h(state.url)}</small></div>`:''}
-    <h3>這一輪會帶哪些資料？</h3><p>只帶入這段對話最近 8 輪成功問答，連本次問題共最多 16,000 字。過長的歷史會從最舊的整輪開始略去。其他對話、筆記和實驗資料都不會自動傳送。</p>
+    <h3>這一輪會帶哪些資料？</h3><p>只帶入這段對話最近 8 輪成功問答，連本次問題共最多 16,000 字。過長的歷史會從最舊的整輪開始略去。其他對話、筆記和實驗資料都不會自動傳送。勾選 SOUL 時，會另外送出模型設定選定的角色檔。</p>
     <h3>歷史紀錄</h3><p>問答明文存在本機，依模型與網址分開。按垃圾桶按鈕可刪除本機對話。刪除不影響已送往服務的資料。停止接收無法保證停止上游計費。</p>
     <p>勾選 Context 工具可允許模型唯讀查詢已記錄的上限與前一次請求用量。支援工具的模型會自行決定是否呼叫。它不會執行指令、讀取電腦檔案或調用 Skill。</p></div>`,button('close','知道了','','btn primary'));
 }
@@ -672,7 +696,7 @@ async function sendMessage(){
   const dk=currentDraftKey();
   sending=true;area.readOnly=true;
   try{
-    const r=await api('send',{id:thread?.id||null,last:thread?.last||0,text,send:true,stream,contextTool,includeUsage,queue:true});
+    const r=await api('send',{id:thread?.id||null,last:thread?.last||0,text,send:true,soul:useSoul&&state.soul||'',stream,contextTool,includeUsage,queue:true});
     contextTool=false;
     drafts.delete(dk);
     area.value='';
@@ -815,8 +839,18 @@ function setup(transfer=false){
     <label class="field">Gateway 網址<input type="url" id="url" autocomplete="off" placeholder="http://127.0.0.1:8787/v1" value="${h(state.url)}"></label>
     <label class="field">模型 ID<input type="text" id="model" placeholder="填入服務提供的模型名稱" maxlength="180" autocomplete="off" value="${h(state.model)}"></label>
     <label class="field">API Key<input type="password" id="key" autocomplete="new-password" spellcheck="false" maxlength="4096" placeholder="${state.hasKey?'已載入，留空沿用相同連線的金鑰':'可先留空，傳送訊息前再輸入'}"></label>
-    <div class="message">${icon('lock',17)}<span>金鑰只交給本機服務暫存，停止 Web 服務後清除。網址和模型 ID 會保存在本機。遠端連線請使用 HTTPS。</span></div>`,
+    <label class="check editCheck"><input type="checkbox" id="saveKey" ${state.keySaved?'checked':''}>把 API Key 一併存入 .env（明文，下次啟動自動載入）</label>
+    <label class="field">預設 SOUL 角色<select id="soul">${soulOptions(state.soul)}</select></label>
+    <p class="meterHelp" id="soulHint"></p>
+    <div class="promptPair"><label class="field">模型指令預設 prompt<select id="promptChat">${promptOptions('chat',state.prompts?.chat)}</select></label>
+    <label class="field">筆記核對預設 prompt<select id="promptRun">${promptOptions('run',state.prompts?.run)}</select></label></div>
+    <div class="message">${icon('lock',17)}<span>設定存在 ${h(state.envFile||'.env')}。未勾選時，金鑰只留在記憶體，停止服務後清除。.env 是明文，請勿上傳或分享。遠端連線請使用 HTTPS。</span></div>`,
     (state.hasKey?button('clearKey','清除金鑰','','text left'):'')+cancelBtn()+button('saveSetup','儲存並進入工作區','','btn primary'));
+  soulHint();
+}
+function soulHint(){
+  const s=(state.souls||[]).find(x=>x.name===$('#soul').value);
+  $('#soulHint').textContent=s?s.about+'（'+s.size.toLocaleString()+' 字，每次聊天都會送出並計入 Token）':'在 souls 資料夾放入 .md 檔即可選用，重新整理後生效。';
 }
 function editor(doc=null,creative=true){
   dialog(doc?'複製並編輯':'新增筆記',`
@@ -846,7 +880,8 @@ function preflight(action){
   const target=sessionId||previous?.session;
   const options=sessions().map(s=>'<option value="'+s.id+'" '+(s.id===target?'selected':'')+'>'+h(s.title)+'</option>').join('');
   const assign='<label class="field">所屬工作階段<select id="preflightSession"><option value="">未指定</option>'+options+'</select></label>';
-  dialog(run?'確認核對筆記':'確認執行實驗',assign+(state.demo?
+  const pick=run&&!state.demo?'<label class="field">核對 prompt<select id="preflightPrompt">'+promptOptions('run',state.prompts?.run)+'</select></label>':'';
+  dialog(run?'確認核對筆記':'確認執行實驗',assign+pick+(state.demo?
     `<p>示範將使用預設回覆，不會傳送資料或消耗 API 額度。${run?'':'示範分數僅用來展示版本比較。'}</p>`:
     `<p class="intro">這次會傳送${body}。</p>
      <div class="endpoint"><b>${h(state.model)}</b><small>${h(state.url)}</small></div>
@@ -909,7 +944,7 @@ async function poll(){
   }
 }
 async function start(a){
-  const r=await api(a,{id:note?.id,session:Number($('#preflightSession').value)||null,confirm:true,queue:true,count:a==='run'?remainingCalls():7});
+  const r=await api(a,{id:note?.id,session:Number($('#preflightSession').value)||null,confirm:true,queue:true,prompt:a==='run'&&!state.demo?$('#preflightPrompt').value:'',count:a==='run'?remainingCalls():7});
   modal.close();await refresh();
   if(state.paused||state.job?.id!==r.id)toast('已加入任務佇列。');
 }
@@ -1049,7 +1084,7 @@ async function action(a,id,el){
       break;
     }
     case 'saveNote':await saveNew(getDoc(),$('#creative').checked);break;
-    case 'clearKey':await api('clear');modal.close();await refresh();toast('本次 API Key 已清除。');break;
+    case 'clearKey':await api('clear');modal.close();await refresh();toast('API Key 已從記憶體與 .env 清除。');break;
     case 'transfer':draftAfterSetup={doc:note.doc,creative:note.creative};setup(true);break;
     case 'setup':
       if(modal.open&&modal.classList.contains('jobForm')&&!state.demo){
@@ -1059,7 +1094,8 @@ async function action(a,id,el){
       setup();break;
     case 'saveSetup':{
       const key=$('#key').value.trim();
-      await api('configure',{url:$('#url').value.trim(),model:$('#model').value.trim(),key,reuse:state.hasKey&&!key});
+      await api('configure',{url:$('#url').value.trim(),model:$('#model').value.trim(),key,reuse:state.hasKey&&!key,
+        saveKey:$('#saveKey').checked===true,soul:$('#soul').value,prompts:{chat:$('#promptChat').value,run:$('#promptRun').value}});
       $('#key').value='';
       const copy=draftAfterSetup, back=returnToJob;draftAfterSetup=null;returnToJob=null;
       const unsent=page==='chat' && (state.demo||!thread)&&!copy?draftText():'';
@@ -1129,6 +1165,8 @@ document.addEventListener('change',async e=>{
     if(el.name==='dispatchKind'||['dispatchSession','jobNote','jobStream','jobTool'].includes(el.id))updateJobForm();
     if(el.id==='stream'){stream=el.checked;if(stream)contextTool=false;updateChatOptions()}
     if(el.id==='contextTool'){contextTool=el.checked;if(contextTool)stream=false;updateChatOptions()}
+    if(el.id==='useSoul')useSoul=el.checked;
+    if(el.id==='soul')soulHint();
     if(el.id==='includeUsage')includeUsage=el.checked;
     if(el.id==='filter'){filter=el.value;noteList()}
     if(el.classList.contains('mark')){

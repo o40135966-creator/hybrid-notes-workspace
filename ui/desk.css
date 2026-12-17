@@ -164,6 +164,8 @@ nav .nav{white-space:nowrap;gap:7px}
 .jobForm .field{margin-bottom:14px}
 .jobForm .field textarea{min-height:95px}
 .jobForm #jobPrompt{min-height:170px}
+.promptPair{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:560px){.promptPair{grid-template-columns:1fr;gap:0}}
 .jobForm .message{display:block}
 @media(min-width:1550px){
   .taskEntry{min-height:87px;padding:18px 16px}.taskText b{font-size:16px}

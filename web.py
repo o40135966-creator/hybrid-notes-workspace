@@ -15,11 +15,12 @@ from pathlib import Path
 
 import chat
 import meter
+import settings
 import tasks
 from gateway import Gateway, Stop, encode, endpoint, model_name, strict_json
 from hybrid import HOME, Demo
-from review import CARDS, ROOT, document, eligible, fingerprint, read_json, suite
-from storage import Store, atomic_write, profile, report
+from review import CARDS, ROOT, document, eligible, fingerprint, suite
+from storage import Store, profile, report
 
 ASSETS = {
     "/": ("index.html", "text/html"),
@@ -139,25 +140,29 @@ def remaining(n):
 
 
 class App:
-    def __init__(self, home):
+    def __init__(self, home, env=None):
         self.home = Path(home)
+        self.env = Path(env) if env else self.home / ".env"
         self.home.mkdir(mode=0o700, exist_ok=True, parents=True)
         self.lock = threading.RLock()
         self.token = secrets.token_hex(32)
-        self.config_file = self.home / "config.json"
-        self.url = self.model = self.key = ""
+        self.url = self.model = self.key = self.soul = ""
+        self.prompts = dict(chat="", run="")
+        self.saved = False   # Is the current key also in .env?
+        self.extra = {}      # Job id -> soul or prompt text, fixed at dispatch. Memory only.
         self.warn = ""
         self.job = None
         self.worker = None
         self.pending = []
         self.paused = False
         self.pulse = 0
-        if self.config_file.exists():
-            try:
-                conf = read_json(self.config_file)
-                self.url, self.model = endpoint(conf["url"]), model_name(conf["model"])
-            except (Stop, KeyError, TypeError, AttributeError):
-                self.warn = "無法載入模型設定，請重新設定 Gateway。"
+        try:
+            conf = settings.load(self.env, self.home / "config.json")
+            self.url, self.model, self.key = conf["url"], conf["model"], conf["key"] if conf["url"] else ""
+            self.soul, self.prompts = conf["soul"], {k: conf[k] for k in ("chat", "run")}
+            self.saved = bool(self.key)
+        except Stop as exc:
+            self.warn = "無法載入模型設定。" + str(exc)
         self.demo = not self.url
         self.rev = secrets.token_hex(8)
         with ledger(self.home/"offline", DEMO) as db:
@@ -201,10 +206,21 @@ class App:
         if key:
             require(re.fullmatch(r"[!-~]{1,4096}", key), "API Key 不能包含空白或控制字元。")
             require(len(key) < 8 or (key not in u and key not in m), "請勿把金鑰填在模型 ID 或網址。")
+        soul, prompts = p.get("soul", self.soul), p.get("prompts", self.prompts)
+        if soul:
+            settings.soul(soul)
+        require(isinstance(soul, str) and isinstance(prompts, dict) and set(prompts) == {"chat", "run"}
+                and all(isinstance(v, str) for v in prompts.values()))
+        for kind, title in prompts.items():
+            if title and title != self.prompts[kind]:
+                tasks.template(kind, title)
+        store = p.get("saveKey", False)
+        require(type(store) is bool)
         with ledger(self.home, profile(u, m)):
             pass
-        atomic_write(self.config_file, encode(dict(url=u, model=m)))
+        settings.save(self.env, url=u, model=m, key=key if store else "", soul=soul, **prompts)
         self.url, self.model, self.key = u, m, key
+        self.soul, self.prompts, self.saved = soul, dict(prompts), store and bool(key)
         self.warn = ""
         self.change(False)
 
@@ -228,7 +244,8 @@ class App:
         templates, broken = tasks.templates()
         return dict(rev=self.rev, workspace=db.scope, demo=self.demo, model=self.model, url=self.url, hasKey=bool(self.key),
                     version=v, active=cards, cards=CARDS, notes=notes, trials=trials, history=db.history(),
-                    job=self.job.copy() if self.job else None, warning=self.warn or broken, templates=templates, example=SAMPLES[3][0],
+                    job=self.job.copy() if self.job else None, warning=self.warn or broken, templates=templates, souls=settings.souls(),
+                    soul=self.soul, prompts=self.prompts, keySaved=self.saved, envFile=str(self.env), example=SAMPLES[3][0],
                     window=meter.info(db), chats=sessions if not self.demo else [], sessions=sessions,
                     tasks=tasks.listing(db, self.job), paused=self.paused, pulse=self.pulse)
 
@@ -252,6 +269,12 @@ class App:
         if title:
             title = chat.name(title, self.key)
         count, note_id, text = 7, None, None
+        soul, prompt, extra = "", "", ""
+        if kind == "chat" and p.get("soul"):
+            soul, extra = p["soul"], settings.soul(p["soul"])
+        elif kind == "run" and p.get("prompt") and not self.demo:
+            prompt, extra = p["prompt"], tasks.template("run", p["prompt"])
+        require(len(self.key) < 8 or self.key not in extra, "選用的 SOUL 或 prompt 疑似包含 API Key，請先移除。")
         if kind == "run":
             note_id = number(p.get("id"))
             n = db.get(note_id)
@@ -305,6 +328,7 @@ class App:
                     session = session or old["session"]
                     tasks.discard(db, old["id"])
             job = tasks.make(kind, title, session, count, note_id)
+            job.update(soul=soul, prompt=prompt)
             if draft:
                 job.update(state="draft", stage="待下發")
             elif kind == "chat":
@@ -313,6 +337,7 @@ class App:
             tasks.save(db, job, text if draft else None)
         self.pulse += 1
         if not draft:
+            self.extra[job["id"]] = extra
             self.pending.append(job)
             self.advance()
         if direct:
@@ -340,9 +365,10 @@ class App:
                     chat.finish(db, job["chat"], job["turn"], problem=msg)
                 tasks.save(db, dict(job, state="cancelled", ended=tasks.now(), error=msg, stage="已取消"))
             self.pending.remove(job)
+            self.extra.pop(uid, None)
         self.pulse += 1
 
-    def chat_work(self, db, client, job):
+    def chat_work(self, db, client, job, soul=""):
         def publish(text):
             with self.lock:
                 require(not job["stop"], "已停止接收。")
@@ -354,6 +380,8 @@ class App:
                 require(not job["stop"], "已停止接收。")
 
         messages = chat.prepare(db, job["chat"], job["turn"], self.key)
+        if soul:
+            messages.insert(0, {"role": "system", "content": soul})
         client.on_packet = still_wanted
         if job["contextTool"]:
             info = meter.tool_snapshot(db, job["chat"])
@@ -372,6 +400,8 @@ class App:
 
     def work(self, loc, job):
         error, result, answer = "", None, None
+        with self.lock:
+            extra = self.extra.pop(job["id"], "")
         try:
             with ledger(*loc) as db:
                 with self.lock, db.db:
@@ -385,10 +415,10 @@ class App:
                     client.on_usage = lambda meta: meter.record(db, kind, job.get("turn"), meta)
                 progress = Progress(self, job, client)
                 if kind == "chat":
-                    answer = self.chat_work(db, client, job)
+                    answer = self.chat_work(db, client, job, extra)
                     result = job["chat"]
                 elif kind == "run":
-                    db.run(job["note"], progress)
+                    db.run(job["note"], progress, extra)
                     result = job["note"]
                 else:
                     result = db.evaluate(progress)[0]
@@ -451,7 +481,9 @@ class App:
                 self.configure(p)
                 return {}
             if action == "clear":
-                self.key = ""
+                if self.saved:
+                    settings.save(self.env, key="")
+                self.key, self.saved = "", False
                 self.change(self.demo)
                 return {}
             if action == "switch":
@@ -612,8 +644,8 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(500, {"error":"本機操作失敗，請檢查檔案與資料庫。"})
 
 
-def server(home, port):
-    app = App(home)
+def server(home, port, env=None):
+    app = App(home, env)
     httpd = ThreadingHTTPServer(("127.0.0.1",port), Handler)
     httpd.app = app
     httpd.host = "127.0.0.1:" + str(httpd.server_port)
@@ -635,7 +667,7 @@ def main():
         except BlockingIOError:
             raise SystemExit("Hybrid Notes 執行中，請先關閉其他命令列或 Web 實例。")
         try:
-            httpd = server(HOME,args.port)
+            httpd = server(HOME,args.port,settings.location())
         except (OSError, sqlite3.Error):
             raise SystemExit("無法開啟資料庫或連接埠。請檢查權限或用 --port 0 重試。")
         with httpd:

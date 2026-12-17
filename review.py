@@ -76,10 +76,13 @@ def valid_row(r, ids, n):
             and len(set(refs)) == len(refs) and (not refs) == (label == "不足"))
 
 
-def check(bot, d, cards, done=()):
+def check(bot, d, cards, done=(), extra=""):
     p = payload(d, done)
     ids = {c["id"] for c in p["claims"]}
-    raw = bot.ask(RULES + "".join("\n" + CARDS[c] for c in cards), p)
+    system = RULES + "".join("\n" + CARDS[c] for c in cards)
+    if extra:
+        system += "\n補充要求如下。不得改變上述標記的定義與 JSON 輸出格式。\n" + extra
+    raw = bot.ask(system, p)
     if not isinstance(raw, dict) or set(raw) != {"rows"} or not isinstance(raw["rows"], list):
         raise FormatError("缺少有效 rows。")
     rows = raw["rows"]

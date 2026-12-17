@@ -305,10 +305,10 @@ class Templates(unittest.TestCase):
     def test_bundled_templates_are_valid_and_have_fields_to_fill(self):
         items, warning = tasks.templates()
         self.assertEqual(warning, "")
-        self.assertEqual(len(items), 11)
-        self.assertEqual(len({t["title"] for t in items}), 11)
+        self.assertEqual(len(items), 15)
+        self.assertEqual(len([t for t in items if t["kind"] == "chat"]), 12)
         for t in items:
-            self.assertIn("【請填：", t["text"])
+            self.assertEqual("【請填：" in t["text"], t["kind"] == "chat")
             self.assertEqual(t["text"], chat.validate(t["text"], ""))
 
     def test_broken_template_file_does_not_block_the_app(self):

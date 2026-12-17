@@ -98,12 +98,12 @@ def model_name(s):
     return s
 
 
-def read_secret(url):
+def read_secret(url, stored=""):
     print(f"本次金鑰只會傳給 {url}")
-    key = os.environ.get("HYBRID_API_KEY")
+    key = os.environ.get("HYBRID_API_KEY") or stored
     if not key:
         if not sys.stdin.isatty():
-            raise Stop("需要互動終端機輸入密鑰，或先設定 HYBRID_API_KEY。")
+            raise Stop("需要互動終端機輸入密鑰，或先在環境變數或 .env 設定 HYBRID_API_KEY。")
         with warnings.catch_warnings():
             warnings.simplefilter("error", getpass.GetPassWarning)
             try:

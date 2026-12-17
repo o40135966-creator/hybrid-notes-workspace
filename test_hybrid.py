@@ -230,7 +230,8 @@ class Tests(unittest.TestCase):
                 self.assertEqual(len(calls), 2)
                 proc = subprocess.run(
                     [sys.executable, str(ROOT / "hybrid.py")], capture_output=True, text=True,
-                    env={**os.environ, "HOME":str(self.root), "HYBRID_API_KEY":key},
+                    env={**os.environ, "HOME":str(self.root), "HYBRID_API_KEY":key,
+                         "HYBRID_ENV_FILE":str(self.root/".env")},
                     input=url + "\nok\n1\n\n\ny\n4\ny\n5\n1\nAPPLY\n6\ny\nq\n", timeout=20)
                 self.assertEqual(proc.returncode, 0, proc.stderr)
                 self.assertIn("已套用 v1", proc.stdout)

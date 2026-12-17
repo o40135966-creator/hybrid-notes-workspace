@@ -131,14 +131,14 @@ class Store:
         with self.db:
             self.db.execute("UPDATE notes SET body=? WHERE id=? AND scope=?", (encode(n), i, self.scope))
 
-    def run(self, i, client):
+    def run(self, i, client, extra=""):
         n = self.get(i)
         bot = Budget(client, 2 if n["creative"] else 1)
         d = n["doc"]
         n["problem"] = ""
         try:
             if len(n["rows"]) < len(d["claims"]):
-                rows = check(bot, d, n["cards"], [r["id"] for r in n["rows"]])
+                rows = check(bot, d, n["cards"], [r["id"] for r in n["rows"]], extra)
                 n["rows"] = sorted(n["rows"] + rows, key=lambda r: r["id"])
                 self.save(i, n)
                 if len(n["rows"]) != len(d["claims"]):
