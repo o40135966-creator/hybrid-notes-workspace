@@ -4,7 +4,7 @@ import re
 import ssl
 from urllib.parse import quote, urlsplit
 
-from gateway import Stop, endpoint, model_name, strict_json
+from gateway import Stop, endpoint, explain, model_name, strict_json
 
 FIELDS = ("max_model_len","context_length","context_window","context_window_tokens",
           "max_context_length","max_context_window","max_seq_len")
@@ -88,8 +88,10 @@ def discover(url,model,key):
                 matched=True
                 if result["limit"]:
                     return dict(**result,route=kind,matched=True)
-        except (OSError,http.client.HTTPException,UnicodeError,ValueError):
-            raise Stop("模型資訊 API 連線失敗，請檢查網址與服務。") from None
+        except TimeoutError:
+            raise Stop("模型資訊 API 連線逾時，請檢查位址、VPN 與防火牆。") from None
+        except (OSError,http.client.HTTPException,UnicodeError,ValueError) as exc:
+            raise Stop("模型資訊 API："+explain(exc,url)) from None
         finally:
             conn.close()
     return dict(limit=None,field="",route="",matched=matched)

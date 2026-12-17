@@ -1,5 +1,9 @@
 """Stream endings, cancellation and time limits against a loopback-only stub."""
+import errno
+import http.client
 import http.server
+import socket
+import ssl
 import tempfile
 import threading
 import time
@@ -7,6 +11,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import gateway
+import meter as gateway_meter
 import web
 from gateway import encode
 
@@ -118,6 +124,31 @@ class StreamEndings(unittest.TestCase):
                 t = self.turn(self.send(stream))
                 self.assertIsNone(t["answer"])
                 self.assertIn("上限", t["problem"])
+
+
+class ConnectionErrors(unittest.TestCase):
+    def test_each_cause_has_its_own_message(self):
+        def cert(code):
+            exc = ssl.SSLCertVerificationError("private detail")
+            exc.verify_code = code
+            return exc
+        cases = [(cert(18), "不受信任"), (cert(62), "不符"), (cert(64), "不符"), (cert(10), "過期"),
+                 (ssl.SSLError("private detail"), "只提供 HTTP"), (socket.gaierror(), "找不到主機"),
+                 (ConnectionRefusedError(), "host.example:8443 拒絕連線"), (ConnectionResetError(), "中途關閉"),
+                 (http.client.RemoteDisconnected(), "中途關閉"), (http.client.BadStatusLine("x"), "不是有效的 HTTP"),
+                 (OSError(errno.EHOSTUNREACH, "x"), "無法到達"), (ValueError(), "無法連線")]
+        for exc, expected in cases:
+            with self.subTest(expected):
+                text = gateway.explain(exc, "https://host.example:8443/v1/chat/completions")
+                self.assertIn(expected, text)
+                self.assertNotIn("private detail", text)
+        with socket.socket() as free:
+            free.bind(("127.0.0.1", 0))
+            url = f"http://127.0.0.1:{free.getsockname()[1]}/v1"
+            with self.assertRaisesRegex(gateway.Stop, "拒絕連線"):
+                gateway.Gateway(url, "m", "not-real").chat([])
+            with self.assertRaisesRegex(gateway.Stop, "拒絕連線"):
+                gateway_meter.discover(url, "m", "not-real")
 
 
 if __name__ == "__main__":

@@ -1,4 +1,5 @@
 """Chat Completions adapter for an explicitly selected Chat Completions endpoint."""
+import errno
 import getpass
 import http.client
 import json
@@ -29,6 +30,31 @@ class Expired(Stop):
 SOCKET_WAIT = 90      # longest silence while waiting for the next bytes
 REQUEST_LIMIT = 600   # total time for one request, including keep-alive packets
 USAGE_WAIT = 5        # after finish_reason=stop, only the usage packet is missing
+
+
+def explain(exc, url):
+    """Name the likely cause with fixed text. Never echo server data."""
+    u = urlsplit(url)
+    where = f"{u.hostname}:{u.port or (443 if u.scheme == 'https' else 80)}"
+    if isinstance(exc, ssl.SSLCertVerificationError):
+        if exc.verify_code in (62, 64):
+            return f"TLS 憑證與 {u.hostname} 不符。請改用憑證上的名稱或 IP，或重新簽發憑證。"
+        if exc.verify_code in (9, 10):
+            return "TLS 憑證尚未生效或已過期。請檢查憑證日期與本機時間。"
+        return "TLS 憑證不受信任，可能是自簽憑證。請參考 README 的「連線失敗」加入信任。"
+    if isinstance(exc, ssl.SSLError):
+        return f"{where} 無法建立 TLS 連線。這個連接埠可能只提供 HTTP，請檢查網址與連接埠。"
+    if isinstance(exc, socket.gaierror):
+        return f"找不到主機 {u.hostname}。請檢查網址拼字、DNS 或 VPN。"
+    if isinstance(exc, ConnectionRefusedError):
+        return f"{where} 拒絕連線。請確認 Gateway 已啟動、連接埠正確，且有對外監聽。"
+    if isinstance(exc, (http.client.RemoteDisconnected, ConnectionResetError, BrokenPipeError)):
+        return f"{where} 中途關閉連線。請查看 Gateway 紀錄，並確認網址的 http 或 https 正確。"
+    if isinstance(exc, http.client.HTTPException):
+        return f"{where} 的回應不是有效的 HTTP。請確認網址的 http 或 https 與連接埠正確。"
+    if isinstance(exc, OSError) and exc.errno in (errno.EHOSTUNREACH, errno.ENETUNREACH, errno.ENETDOWN):
+        return f"網路無法到達 {where}。請檢查 VPN、路由與防火牆。"
+    return "無法連線，請檢查 Gateway、網路與 TLS 憑證。"
 
 
 class Clock:
@@ -325,6 +351,7 @@ class Gateway:
     def _request(self,params,structured,stream,publish,meta,offer):
         u = urlsplit(self.url)
         clock = Clock(self.on_packet)
+        connected = False
         body = encode(params).encode("utf-8")
         if len(self._key) >= 8 and self._key.encode() in body:
             raise Stop("輸入中疑似含有 API Key，已停止傳送。")
@@ -339,6 +366,7 @@ class Gateway:
                 "Authorization": "Bearer " + self._key,
                 "Accept": "text/event-stream" if stream else "application/json",
             })
+            connected = True
             clock.sock = con.sock  # con drops its reference when the server closes.
             res = con.getresponse()
             if res.status != 200:
@@ -372,9 +400,11 @@ class Gateway:
         except (socket.timeout, TimeoutError):
             if time.monotonic() >= clock.end:
                 raise Expired from None
-            raise Stop("連線逾時，未自動重送。") from None
-        except (OSError, http.client.HTTPException, UnicodeError, ValueError):
-            raise Stop("無法連線，請檢查 Gateway、網路與 TLS 憑證。") from None
+            if not connected:
+                raise Stop("連線逾時，連不到 Gateway。請檢查位址、VPN 與防火牆，未自動重送。") from None
+            raise Stop("連線逾時，Gateway 已連上但沒有回應，未自動重送。") from None
+        except (OSError, http.client.HTTPException, UnicodeError, ValueError) as exc:
+            raise Stop(explain(exc, self.url)) from None
         finally:
             con.close()
 
